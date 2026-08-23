@@ -1,25 +1,30 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
-import com.github.noamm9.NoammAddons.mc
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
-import com.github.noamm9.utils.render.NoammRenderLayers
+import com.github.noamm9.utils.render.world.NoammRenderPipelines
+import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.PoseStack
-import com.mojang.blaze3d.vertex.VertexConsumer
+import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.math.Axis
+import gg.essential.universal.UGraphics
+import gg.essential.universal.UMatrixStack
+import gg.essential.universal.vertex.UBufferBuilder
+import gg.essential.universal.vertex.UBuiltBuffer
+import gg.essential.universal.vertex.UVertexConsumer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.ItemStack
 import org.joml.Matrix4f
-import org.joml.Vector3f
 import java.awt.Color
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Item Aura v6 - glowing VFX welded onto the held item model.
+ * Item Aura - glowing VFX welded onto the held item model.
  *
  * Render path (see MixinItemAuraInHand for the full story): the item's pose is
  * snapshotted while the arm transform is active, and the aura itself is drawn at
@@ -27,12 +32,11 @@ import kotlin.math.sin
  * flushed. That is the only place where the aura can actually end up in front of
  * the item model on this MC version.
  *
- * v6 changes:
- *  - Rotate X / Y / Z so the aura can be aimed along the blade / tool head.
- *  - Real sprites instead of flat pixel quads: soft radial-falloff orbs built
- *    from 3 crossed gradient discs, plus optional 6-point sparkle stars, both
- *    with alpha fading to zero at the rim (same look as the Halo feature).
- *  - Diagnostics (Test Blob / Debug) removed.
+ * Because the aura has to be drawn inside the hand pass (and not with the rest
+ * of the world geometry), it does NOT go through RenderBatcher - that one is
+ * flushed after translucent terrain, long before the hand is rendered. Instead
+ * the aura builds and draws its own buffers immediately, using the same
+ * UniversalCraft pipelines the rest of the mod's world renderer uses.
  *
  * Styles: 1 Orbit Rings, 2 DNA Helix, 3 Comet Swarm, 4 Vortex, 5 Fireflies.
  */
@@ -153,16 +157,35 @@ object ItemAura: Feature(
         }
     }
 
+    /** Collects triangle vertices, then draws them in one go. */
+    private class TriBuffer(private val pose: UMatrixStack) {
+        private val builder = UBufferBuilder.create(UGraphics.DrawMode.TRIANGLES, UGraphics.CommonVertexFormats.POSITION_COLOR)
+        private var empty = true
+
+        fun vertex(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, a: Float) {
+            builder.pos(pose, x.toDouble(), y.toDouble(), z.toDouble())
+            builder.color(r, g, b, a)
+            builder.endVertex()
+            empty = false
+        }
+
+        fun draw(phase: Boolean) {
+            if (empty) return
+            val pipeline = if (phase) NoammRenderPipelines.FILLED_THROUGH_WALLS else NoammRenderPipelines.FILLED
+            builder.build()?.drawAndClose(pipeline) { noScissor() }
+        }
+    }
+
     /**
      * One gradient disc: bright in the middle, alpha 0 at the rim. Built as a
      * triangle fan expanded into triangles, because the FILLED pipeline is in
      * TRIANGLES mode.
      *
-     * [u] and [v] are the two in-plane axes, so the same helper can draw the
-     * XY / XZ / YZ slices of an orb.
+     * [ux]/[uy]/[uz] and [vx]/[vy]/[vz] are the two in-plane axes, so the same
+     * helper can draw the XY / XZ / YZ slices of an orb.
      */
     private fun disc(
-        buf: VertexConsumer, pose: PoseStack.Pose,
+        buf: TriBuffer,
         cx: Float, cy: Float, cz: Float, r: Float, c: Color, segments: Int,
         ux: Float, uy: Float, uz: Float, vx: Float, vy: Float, vz: Float
     ) {
@@ -188,25 +211,22 @@ object ItemAura: Feature(
             val y1 = cy + (uy * c1 + vy * s1) * r
             val z1 = cz + (uz * c1 + vz * s1) * r
 
-            buf.addVertex(pose, cx, cy, cz).setColor(cr, cg, cb, ca)
-            buf.addVertex(pose, x0, y0, z0).setColor(cr, cg, cb, 0f)
-            buf.addVertex(pose, x1, y1, z1).setColor(cr, cg, cb, 0f)
+            buf.vertex(cx, cy, cz, cr, cg, cb, ca)
+            buf.vertex(x0, y0, z0, cr, cg, cb, 0f)
+            buf.vertex(x1, y1, z1, cr, cg, cb, 0f)
         }
     }
 
     /** Soft volumetric orb: three crossed gradient discs, so it reads round from any angle. */
-    private fun orb(
-        buf: VertexConsumer, pose: PoseStack.Pose,
-        x: Double, y: Double, z: Double, s: Double, c: Color, segments: Int
-    ) {
+    private fun orb(buf: TriBuffer, x: Double, y: Double, z: Double, s: Double, c: Color, segments: Int) {
         val fx = x.toFloat()
         val fy = y.toFloat()
         val fz = z.toFloat()
         val r = s.toFloat()
 
-        disc(buf, pose, fx, fy, fz, r, c, segments, 1f, 0f, 0f, 0f, 1f, 0f)
-        disc(buf, pose, fx, fy, fz, r, c, segments, 1f, 0f, 0f, 0f, 0f, 1f)
-        disc(buf, pose, fx, fy, fz, r, c, segments, 0f, 1f, 0f, 0f, 0f, 1f)
+        disc(buf, fx, fy, fz, r, c, segments, 1f, 0f, 0f, 0f, 1f, 0f)
+        disc(buf, fx, fy, fz, r, c, segments, 1f, 0f, 0f, 0f, 0f, 1f)
+        disc(buf, fx, fy, fz, r, c, segments, 0f, 1f, 0f, 0f, 0f, 1f)
     }
 
     /**
@@ -214,10 +234,7 @@ object ItemAura: Feature(
      * a thin triangle that fades out at the tip. This is what gives the aura the
      * "magic sparkle" look instead of flat squares.
      */
-    private fun star(
-        buf: VertexConsumer, pose: PoseStack.Pose,
-        x: Double, y: Double, z: Double, s: Double, c: Color, twist: Double
-    ) {
+    private fun star(buf: TriBuffer, x: Double, y: Double, z: Double, s: Double, c: Color, twist: Double) {
         val cr = c.red / 255f
         val cg = c.green / 255f
         val cb = c.blue / 255f
@@ -253,43 +270,24 @@ object ItemAura: Feature(
             val tipY = fy + d[1] * len
             val tipZ = fz + d[2] * len
 
-            buf.addVertex(pose, fx + p[0] * half, fy + p[1] * half, fz + p[2] * half).setColor(cr, cg, cb, ca)
-            buf.addVertex(pose, fx - p[0] * half, fy - p[1] * half, fz - p[2] * half).setColor(cr, cg, cb, ca)
-            buf.addVertex(pose, tipX, tipY, tipZ).setColor(cr, cg, cb, 0f)
+            buf.vertex(fx + p[0] * half, fy + p[1] * half, fz + p[2] * half, cr, cg, cb, ca)
+            buf.vertex(fx - p[0] * half, fy - p[1] * half, fz - p[2] * half, cr, cg, cb, ca)
+            buf.vertex(tipX, tipY, tipZ, cr, cg, cb, 0f)
         }
     }
 
     /** Full particle sprite: shape + optional wide halo layers. */
-    private fun sprite(
-        buf: VertexConsumer, pose: PoseStack.Pose,
-        x: Double, y: Double, z: Double, s: Double, c: Color, index: Int, simple: Boolean
-    ) {
+    private fun sprite(buf: TriBuffer, x: Double, y: Double, z: Double, s: Double, c: Color, index: Int, simple: Boolean) {
         val segments = if (simple) (quality.value / 2).coerceAtLeast(4) else quality.value
 
-        if (shape.value != 2) orb(buf, pose, x, y, z, s, c, segments)
-        if (shape.value != 1 && ! simple) star(buf, pose, x, y, z, s, c, hash(index, 41) * PI)
+        if (shape.value != 2) orb(buf, x, y, z, s, c, segments)
+        if (shape.value != 1 && ! simple) star(buf, x, y, z, s, c, hash(index, 41) * PI)
 
         if (! glow.value) return
         val halo1 = Color(c.red, c.green, c.blue, (c.alpha * 0.26).toInt().coerceIn(0, 255))
         val halo2 = Color(c.red, c.green, c.blue, (c.alpha * 0.10).toInt().coerceIn(0, 255))
-        orb(buf, pose, x, y, z, s * 2.1, halo1, (segments / 2).coerceAtLeast(4))
-        if (! simple) orb(buf, pose, x, y, z, s * 3.6, halo2, (segments / 2).coerceAtLeast(4))
-    }
-
-    private fun line(
-        buf: VertexConsumer, pose: PoseStack.Pose, c: Color,
-        x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double, width: Float
-    ) {
-        val normal = Vector3f((x2 - x1).toFloat(), (y2 - y1).toFloat(), (z2 - z1).toFloat())
-        if (normal.lengthSquared() > 0f) normal.normalize()
-
-        val r = c.red / 255f
-        val g = c.green / 255f
-        val b = c.blue / 255f
-        val a = c.alpha / 255f
-
-        buf.addVertex(pose, x1.toFloat(), y1.toFloat(), z1.toFloat()).setColor(r, g, b, a).setNormal(pose, normal).setLineWidth(width)
-        buf.addVertex(pose, x2.toFloat(), y2.toFloat(), z2.toFloat()).setColor(r, g, b, a).setNormal(pose, normal).setLineWidth(width)
+        orb(buf, x, y, z, s * 2.1, halo1, (segments / 2).coerceAtLeast(4))
+        if (! simple) orb(buf, x, y, z, s * 3.6, halo2, (segments / 2).coerceAtLeast(4))
     }
 
     /**
@@ -336,10 +334,7 @@ object ItemAura: Feature(
         captured.clear()
         if (pending.isEmpty() || ! enabled) return
 
-        val fillLayer = if (depth.value) NoammRenderLayers.FILLED else NoammRenderLayers.FILLED_THROUGH_WALLS
-        val lineLayer = if (depth.value) NoammRenderLayers.LINES else NoammRenderLayers.LINES_THROUGH_WALLS
-        val consumers = mc.renderBuffers().bufferSource()
-
+        val phase = ! depth.value
         val t = now()
         val n = count.value.coerceAtLeast(1)
         val baseSize = size.value.toDouble()
@@ -349,39 +344,77 @@ object ItemAura: Feature(
             // Rebuild a PoseStack holding exactly the captured transform.
             val ps = PoseStack()
             ps.mulPose(cap.matrix)
-            val pose = ps.last()
+            val pose = UMatrixStack(ps.last())
 
-            val fill = consumers.getBuffer(fillLayer)
+            val fill = TriBuffer(pose)
             for (i in 0 until n) {
                 for (k in 0 .. trailLen) {
                     val fade = if (trailLen == 0) 1.0 else (1.0 - k.toDouble() / (trailLen + 1)).let { it * it }
                     val (x, y, z) = offsetAt(i, t - k * 0.05)
-                    sprite(fill, pose, x, y, z, baseSize * (0.45 + 0.55 * fade), colorFor(i, fade, t), i, k > 0)
+                    sprite(fill, x, y, z, baseSize * (0.45 + 0.55 * fade), colorFor(i, fade, t), i, k > 0)
+                }
+            }
+            fill.draw(phase)
+
+            if (! ribbon.value || trailLen <= 0) continue
+
+            val mcBuffer = Tesselator.getInstance().begin(
+                UGraphics.DrawMode.LINES.mcMode,
+                DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH
+            )
+            val lines = UVertexConsumer.of(mcBuffer)
+            var wroteLine = false
+
+            for (i in 0 until n) {
+                var px = 0.0
+                var py = 0.0
+                var pz = 0.0
+                var has = false
+
+                for (k in 0 .. trailLen) {
+                    val fade = (1.0 - k.toDouble() / (trailLen + 1)).let { it * it }
+                    val (x, y, z) = offsetAt(i, t - k * 0.05)
+                    if (has) {
+                        val c = colorFor(i, fade, t)
+                        val a = (c.alpha * 0.55f / 255f).coerceIn(0f, 1f)
+
+                        var dx = (x - px).toFloat()
+                        var dy = (y - py).toFloat()
+                        var dz = (z - pz).toFloat()
+                        val lenSq = dx * dx + dy * dy + dz * dz
+                        if (lenSq > 0f) {
+                            val inv = 1f / sqrt(lenSq)
+                            dx *= inv
+                            dy *= inv
+                            dz *= inv
+                        }
+
+                        lines.pos(pose, px, py, pz)
+                        lines.color(c.red / 255f, c.green / 255f, c.blue / 255f, a)
+                        lines.norm(pose, dx, dy, dz)
+                        mcBuffer.setLineWidth(2f)
+                        lines.endVertex()
+
+                        lines.pos(pose, x, y, z)
+                        lines.color(c.red / 255f, c.green / 255f, c.blue / 255f, a)
+                        lines.norm(pose, dx, dy, dz)
+                        mcBuffer.setLineWidth(2f)
+                        lines.endVertex()
+
+                        wroteLine = true
+                    }
+                    px = x
+                    py = y
+                    pz = z
+                    has = true
                 }
             }
 
-            if (ribbon.value && trailLen > 0) {
-                val lines = consumers.getBuffer(lineLayer)
-                for (i in 0 until n) {
-                    var px = 0.0
-                    var py = 0.0
-                    var pz = 0.0
-                    var has = false
-
-                    for (k in 0 .. trailLen) {
-                        val fade = (1.0 - k.toDouble() / (trailLen + 1)).let { it * it }
-                        val (x, y, z) = offsetAt(i, t - k * 0.05)
-                        if (has) {
-                            val c = colorFor(i, fade, t)
-                            line(lines, pose, Color(c.red, c.green, c.blue, (c.alpha * 0.55).toInt().coerceIn(0, 255)), px, py, pz, x, y, z, 2f)
-                        }
-                        px = x; py = y; pz = z; has = true
-                    }
-                }
+            val built = mcBuffer.build()
+            if (wroteLine && built != null) {
+                val pipeline = if (phase) NoammRenderPipelines.LINES_THROUGH_WALLS else NoammRenderPipelines.LINES
+                UBuiltBuffer.wrap(built).drawAndClose(pipeline) { noScissor() }
             }
         }
-
-        consumers.endBatch(fillLayer)
-        consumers.endBatch(lineLayer)
     }
 }

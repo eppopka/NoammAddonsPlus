@@ -4,9 +4,9 @@ import com.github.noamm9.event.impl.ChatMessageEvent
 import com.github.noamm9.event.impl.ContainerFullyOpenedEvent
 import com.github.noamm9.event.impl.MainThreadPacketReceivedEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.ButtonSetting
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
+import com.github.noamm9.config.types.ButtonSetting
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.utils.ChatUtils
 import com.github.noamm9.utils.ChatUtils.unformattedText
 import com.github.noamm9.utils.GuiUtils
@@ -119,7 +119,7 @@ object AutoRag: Feature(
             if (! casting) return@scheduledTask
             ThreadUtils.setTimeout(Random.nextLong(0L, 45L)) {
                 if (! casting) return@setTimeout
-                ThreadUtils.runOnMcThread { PlayerUtils.rightClick() }
+                mc.execute { PlayerUtils.rightClick() }
             }
         }
 

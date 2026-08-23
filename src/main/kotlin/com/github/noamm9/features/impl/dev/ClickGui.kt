@@ -1,17 +1,20 @@
 package com.github.noamm9.features.impl.dev
 
-import com.github.noamm9.NoammAddons
+import com.github.noamm9.config.types.*
+import com.github.noamm9.event.impl.KeyboardEvent
+import com.github.noamm9.event.impl.MouseClickEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.ClickGuiScreen
-import com.github.noamm9.ui.clickgui.components.impl.ButtonSetting
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.DropdownSetting
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
+import com.github.noamm9.ui.clickgui.ClickGuis
 import com.github.noamm9.ui.hud.HudEditorScreen
+import com.github.noamm9.utils.GuiUtils
+import gg.essential.universal.UMinecraft
+import org.lwjgl.glfw.GLFW
 import java.awt.Color
 
 object ClickGui: Feature("A feature used to change the ClickGui configuration.", toggled = true) {
+    val menuStyle by DropdownSetting("Menu Style", 0, listOf("Command Deck", "Classic Panels"))
+        .withDescription("Command Deck is the modified /na menu. Classic Panels is the original NoammAddons ClickGui.")
+
     val playClickSound by ToggleSetting("Click Sound", true)
         .withDescription("Toggle for the sound that plays when you click on a setting element.")
 
@@ -26,22 +29,24 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
         .showIf { theme.value == 0 }
 
     val bgOpacity by SliderSetting("Background Opacity", 0.9f, 0f, 1f, 0.05f)
-        .withDescription("The opacity of the /na menu background.")
+        .withDescription("The opacity of the Command Deck menu background.")
 
     val panelSorting by DropdownSetting("Sorting", 1, listOf("A-Z Sorting", "Width Sorting", "No Sorting"))
         .withDescription("The order of the features in the panels.")
 
     val editGuiButton by ButtonSetting("Open HUD Editor") {
-        ClickGuiScreen.onClose()
-        NoammAddons.screen = HudEditorScreen()
+        ClickGuis.closeOpen()
+        GuiUtils.setScreen(HudEditorScreen())
     }.withDescription("Opens the HUD Editor Screen where you can change you HUD elements size and position.")
+
+    private val openKeybind by KeybindSetting("Open Keybind")
 
     val resetButton by ButtonSetting("Reset Settings") {
         playClickSound.value = true
-        customFont.value = false
-        accentColor.value = accentColor.defaultValue
-        theme.value = theme.defaultValue
-        bgOpacity.value = bgOpacity.defaultValue
+        customFont.reset()
+        accentColor.reset()
+        theme.reset()
+        bgOpacity.reset()
     }.withDescription("Reverts settings back to their original values.")
 
     /** The accent color actually used by the menu, based on the selected theme. */
@@ -56,5 +61,23 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
             else -> accentColor.value
         }
 
-    override fun toggle() {}
+    override fun init() {
+        register<KeyboardEvent.KeyPressed> {
+            if (UMinecraft.currentScreenObj != null || event.action != GLFW.GLFW_PRESS) return@register
+            if (! openKeybind.matches(event.keyEvent.key, mouse = false)) return@register
+
+            GuiUtils.setScreen(ClickGuis.newScreen())
+            event.isCanceled = true
+        }
+
+        register<MouseClickEvent> {
+            if (UMinecraft.currentScreenObj != null || event.action != GLFW.GLFW_PRESS) return@register
+            if (! openKeybind.matches(event.button, mouse = true)) return@register
+
+            GuiUtils.setScreen(ClickGuis.newScreen())
+            event.isCanceled = true
+        }
+    }
+
+    override fun toggle() = Unit
 }

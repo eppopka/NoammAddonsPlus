@@ -1,15 +1,13 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.RenderWorldEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
 import com.github.noamm9.utils.SmoothHeight
-import com.github.noamm9.utils.render.NoammRenderLayers
-import net.minecraft.client.renderer.MultiBufferSource
+import com.github.noamm9.utils.render.world.RenderBatcher
 import net.minecraft.world.phys.Vec3
-import org.joml.Vector3f
 import java.awt.Color
 import kotlin.math.cos
 import kotlin.math.sin
@@ -36,11 +34,10 @@ object ChinaHat: Feature("Renders a china hat on top of your head.", name = "Chi
 
     override fun init() {
         register<RenderWorldEvent> {
-            if (! enabled) return@register
             if (! fill.value && ! outline.value) return@register
             val p = mc.player ?: return@register
             val ctx = event.ctx
-            if (firstPerson.value && ! ctx.camera.isDetached) return@register
+            if (firstPerson.value && mc.options.cameraType.isFirstPerson) return@register
 
             val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(true)
             val pos = p.getPosition(pt)
@@ -56,7 +53,8 @@ object ChinaHat: Feature("Renders a china hat on top of your head.", name = "Chi
                 val hue = (System.currentTimeMillis() % 4000L) / 4000f
                 val c = Color(Color.HSBtoRGB(hue, 0.75f, 1f))
                 Color(c.red, c.green, c.blue, base.alpha)
-            } else base
+            }
+            else base
 
             val red = col.red / 255f
             val green = col.green / 255f
@@ -64,8 +62,8 @@ object ChinaHat: Feature("Renders a china hat on top of your head.", name = "Chi
             val alpha = col.alpha / 255f
 
             ctx.matrixStack.pushPose()
-            ctx.matrixStack.translate(ctx.camera.position().reverse())
-            val pose = ctx.matrixStack.last()
+            ctx.matrixStack.translate(- ctx.camera.pos.x, - ctx.camera.pos.y, - ctx.camera.pos.z)
+            val pose = ctx.uMatrixStack()
 
             val apexX = apex.x.toFloat()
             val apexY = apex.y.toFloat()
@@ -73,7 +71,7 @@ object ChinaHat: Feature("Renders a china hat on top of your head.", name = "Chi
             val rimY = baseY.toFloat()
 
             if (fill.value) {
-                val buffer = ctx.consumers.getBuffer(if (phase.value) NoammRenderLayers.FILLED_THROUGH_WALLS else NoammRenderLayers.FILLED)
+                val buffer = RenderBatcher.filledBatch(phase.value)
                 for (i in 0 until SEGMENTS) {
                     val a1 = i * (2.0 * Math.PI / SEGMENTS)
                     val a2 = (i + 1) * (2.0 * Math.PI / SEGMENTS)
@@ -82,15 +80,14 @@ object ChinaHat: Feature("Renders a china hat on top of your head.", name = "Chi
                     val x2 = (pos.x + r * cos(a2)).toFloat()
                     val z2 = (pos.z + r * sin(a2)).toFloat()
 
-                    buffer.addVertex(pose, apexX, apexY, apexZ).setColor(red, green, blue, alpha)
-                    buffer.addVertex(pose, x1, rimY, z1).setColor(red, green, blue, alpha)
-                    buffer.addVertex(pose, x2, rimY, z2).setColor(red, green, blue, alpha)
+                    buffer.vertex(pose, apexX, apexY, apexZ, red, green, blue, alpha)
+                    buffer.vertex(pose, x1, rimY, z1, red, green, blue, alpha)
+                    buffer.vertex(pose, x2, rimY, z2, red, green, blue, alpha)
                 }
             }
 
             if (outline.value) {
-                val layer = if (phase.value) NoammRenderLayers.LINES_THROUGH_WALLS else NoammRenderLayers.LINES
-                val buffer = (ctx.consumers as MultiBufferSource.BufferSource).getBuffer(layer)
+                val buffer = RenderBatcher.lineBatch(phase.value)
                 val width = lineWidth.value.toFloat()
 
                 for (i in 0 until SEGMENTS) {
@@ -102,29 +99,13 @@ object ChinaHat: Feature("Renders a china hat on top of your head.", name = "Chi
                     val z2 = (pos.z + r * sin(a2)).toFloat()
 
                     // Rim
-                    addLine(buffer, pose, x1, rimY, z1, x2, rimY, z2, red, green, blue, 1f, width)
+                    buffer.line(pose, x1, rimY, z1, x2, rimY, z2, red, green, blue, 1f, width)
                     // Spokes (every 4th segment)
-                    if (i % 4 == 0) addLine(buffer, pose, apexX, apexY, apexZ, x1, rimY, z1, red, green, blue, 1f, width)
+                    if (i % 4 == 0) buffer.line(pose, apexX, apexY, apexZ, x1, rimY, z1, red, green, blue, 1f, width)
                 }
-
-                (ctx.consumers as MultiBufferSource.BufferSource).endBatch(layer)
             }
 
             ctx.matrixStack.popPose()
         }
-    }
-
-    private fun addLine(
-        buffer: com.mojang.blaze3d.vertex.VertexConsumer,
-        pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
-        x1: Float, y1: Float, z1: Float,
-        x2: Float, y2: Float, z2: Float,
-        r: Float, g: Float, b: Float, a: Float,
-        lineWidth: Float
-    ) {
-        val normal = Vector3f(x2 - x1, y2 - y1, z2 - z1)
-        if (normal.lengthSquared() > 0f) normal.normalize()
-        buffer.addVertex(pose, x1, y1, z1).setColor(r, g, b, a).setNormal(pose, normal).setLineWidth(lineWidth)
-        buffer.addVertex(pose, x2, y2, z2).setColor(r, g, b, a).setNormal(pose, normal).setLineWidth(lineWidth)
     }
 }

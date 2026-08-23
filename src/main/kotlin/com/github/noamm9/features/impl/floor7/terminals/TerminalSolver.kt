@@ -1,25 +1,33 @@
 package com.github.noamm9.features.impl.floor7.terminals
 
 import com.github.noamm9.NoammAddons
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.DropdownSetting
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.ContainerEvent
+import com.github.noamm9.event.impl.MainThreadPacketReceivedEvent
 import com.github.noamm9.event.impl.ScreenEvent
 import com.github.noamm9.features.Feature
 import com.github.noamm9.features.impl.floor7.terminals.TerminalType.Companion.clickedSlot
 import com.github.noamm9.features.impl.floor7.terminals.TerminalType.Companion.clickedSlots
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.DropdownSetting
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
-import com.github.noamm9.ui.gui.ICustomMenu
+import com.github.noamm9.init.types.ICustomMenu
 import com.github.noamm9.ui.utils.Resolution
 import com.github.noamm9.utils.ChatUtils
 import com.github.noamm9.utils.ChatUtils.unformattedText
 import com.github.noamm9.utils.ColorUtils.withAlpha
+import com.github.noamm9.utils.Scheduler
 import com.github.noamm9.utils.equalsOneOf
 import com.github.noamm9.utils.items.ItemUtils.hasGlint
-import com.github.noamm9.utils.render.Render2D
+import com.github.noamm9.utils.render.Render2D.drawBorder
+import com.github.noamm9.utils.render.Render2D.drawCenteredString
+import com.github.noamm9.utils.render.Render2D.drawFloatingRect
+import com.github.noamm9.utils.render.Render2D.drawRect
 import com.github.noamm9.utils.uppercaseFirst
+import gg.essential.universal.UGraphics
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -49,10 +57,13 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
     private val mode by DropdownSetting("Mode", 0, solverModes)
     private val resyncTimeout by SliderSetting<Long>("Resync Timeout", 800, 600, 1000, 1)
 
+    private val soundsEnabled by ToggleSetting("Terminal Sounds", true).section("Sounds")
+    private val clickSound = createSoundSettings("Click Sound", SoundEvents.NOTE_BLOCK_PLING.value()) { soundsEnabled.value }
+
     private val backgroundColor by ColorSetting("Background Color", Color(0, 0, 0, 100)).section("Settings - UI")
     private val borderColor by ColorSetting("Border Color", Color(255, 255, 255))
     private val titleColor by ColorSetting("Title Text Color", Color.WHITE)
-    private val queueColor by ColorSetting("Queue Text Color", Color.CYAN)
+    private val queueColor by ColorSetting("Queue Text Color", Color.CYAN).showIf { NoammAddons.isCheat }
     private val overlayTextColor by ColorSetting("Overlay Text Color", Color.WHITE)
 
     private val solutionColor by ColorSetting("Generic Solution", Color(0, 255, 0, 130)).section("Colors - Terminals").showIf {
@@ -76,20 +87,19 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
     val startwith by ToggleSetting("Start-With", true)
     val redgreen by ToggleSetting("Red-Green", true)
 
+    private val fcScheduler = FCScheduler(TerminalListener.FIRST_CLICK_DELAY)
     val solution = mutableListOf<TerminalClick>()
     private val queue = mutableListOf<TerminalClick>()
+    private var fcScheduled = false
     private var isClicked = false
     private var totalClicks = - 1
     private var clicked = - 1
 
+    private var replaceSound = false
+
     override fun onEnable() {
         super.onEnable()
-        TerminalListener.packetReceivedListener.register()
-        TerminalListener.packetSentListener.register()
-        TerminalListener.tickListener.register()
-        TerminalListener.worldChangeListener.register()
-        Scheduler.tickListener.register()
-        Scheduler.timeListener.register()
+        TerminalListener.register()
     }
 
     override fun onDisable() {
@@ -97,12 +107,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
         //#if CHEAT
         if (AutoTerminal.enabled) return
         //#endif
-        TerminalListener.packetReceivedListener.unregister()
-        TerminalListener.packetSentListener.unregister()
-        TerminalListener.tickListener.unregister()
-        TerminalListener.worldChangeListener.unregister()
-        Scheduler.timeListener.unregister()
-        Scheduler.tickListener.unregister()
+        TerminalListener.unregister()
     }
 
     fun solverActive(type: TerminalType) = when (type) {
@@ -121,7 +126,6 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
             if (! solverActive(termType)) return@register
             event.isCanceled = true
 
-            Resolution.refresh()
             Resolution.push(event.context)
 
             val invWalk = fakeInwalk(termType)
@@ -138,16 +142,15 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
             event.context.pose().pushMatrix()
             event.context.pose().scale(uiScale, uiScale)
 
-            if (! invWalk) Render2D.drawCenteredString(
-                event.context,
+            if (! invWalk) event.context.drawCenteredString(
                 termType.name.lowercase().uppercaseFirst(),
                 offsetX + width / 2f,
                 offsetY - 15f,
                 color = titleColor.value,
                 scale = 1.2f
             )
-            if (! invWalk) Render2D.drawRect(event.context, offsetX, offsetY, width, height, backgroundColor.value)
-            if (! invWalk) Render2D.drawBorder(event.context, offsetX, offsetY, width, height, borderColor.value)
+            if (! invWalk) event.context.drawRect(offsetX, offsetY, width, height, backgroundColor.value)
+            if (! invWalk) event.context.drawBorder(offsetX, offsetY, width, height, borderColor.value)
 
             if (invWalk) {
                 val maxClicks = if (termType == TerminalType.MELODY) 4 else totalClicks
@@ -169,7 +172,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
                     }
                 }
 
-                if (NoammAddons.debugFlags.contains("terminal")) solution.forEach { (slot, btn) ->
+                if ("terminal" in NoammAddons.debugFlags) solution.forEach { (slot, _) ->
                     val slotX = slot % 9 * 18 + offsetX
                     val slotY = floor(slot / 9.0).toInt() * 18 + offsetY
                     val item = TerminalListener.currentItems[slot] ?: return@forEach
@@ -178,8 +181,8 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
                 }
 
                 event.context.pose().translate(screenWidth / 2f, screenHeight / 2f - 6 * uiScale)
-                Render2D.drawCenteredString(event.context, "§3In Terminal ($displayName)", 0, - 20f)
-                if (maxClicks > 0) Render2D.drawCenteredString(event.context, "§b[${completed.coerceIn(0, maxClicks)}/$maxClicks]$melodyProgress", 0, - 10f)
+                event.context.drawCenteredString("§3In Terminal ($displayName)", 0, - 20f)
+                if (maxClicks > 0) event.context.drawCenteredString("§b[${completed.coerceIn(0, maxClicks)}/$maxClicks]$melodyProgress", 0, - 10f)
                 event.context.pose().popMatrix()
                 Resolution.pop(event.context)
                 return@register
@@ -218,7 +221,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
                 }
 
                 val item = TerminalListener.currentItems[slot]
-                if (NoammAddons.debugFlags.contains("terminal") && item != null) {
+                if (item != null && "terminal" in NoammAddons.debugFlags) {
                     event.context.item(item, slotX.toInt(), slotY.toInt())
                     event.context.itemDecorations(mc.font, item, slotX.toInt(), slotY.toInt())
                 }
@@ -248,8 +251,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
                 }
             }
 
-            if (mode.value == 1) Render2D.drawCenteredString(
-                event.context,
+            if (mode.value == 1 && NoammAddons.isCheat) event.context.drawCenteredString(
                 "Queue: ${queue.size}",
                 offsetX + width / 2,
                 offsetY + height + 5,
@@ -266,8 +268,6 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
             val termType = TerminalListener.currentType ?: return@register
             if (! solverActive(termType)) return@register
             event.isCanceled = true
-
-            if (TerminalListener.checkFcDelay()) return@register
             //#if CHEAT
             if (AutoTerminal.enabled && AutoTerminal.shouldAutoSolve(termType)) return@register
             //#endif
@@ -293,6 +293,12 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
             val slot = slotX + slotY * 9
             if (slot >= windowSize) return@register
 
+            if (termType == TerminalType.MELODY) {
+                if (TerminalListener.checkFcDelay()) return@register
+                if (slot.equalsOneOf(16, 25, 34, 43)) sendClickPacket(slot, 0)
+                return@register
+            }
+
             val click = when (termType) {
                 TerminalType.NUMBERS -> solution.firstOrNull()?.takeIf { it.slotId == slot }
 
@@ -305,11 +311,6 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
                         TerminalClick(slot, if (it > 0) 0 else 1)
                     }
                 }
-
-                TerminalType.MELODY -> {
-                    if (slot.equalsOneOf(16, 25, 34, 43)) sendClickPacket(slot, 0)
-                    return@register
-                }
             }
 
             if (click == null) return@register
@@ -317,26 +318,58 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
 
             predict(click)
 
-            if (mode.value == 0) click(click) else if (isClicked) queue.add(click) else click(click)
+            val execute = {
+                if (mode.value == 0) click(click)
+                else if (isClicked) queue.add(click)
+                else click(click)
+            }
+
+            if (! TerminalListener.checkFcDelay()) execute()
+            else if (mode.value == 0) return@register
+            else {
+                if (fcScheduled) queue.add(click)
+                else {
+                    fcScheduled = true
+                    fcScheduler.runOrQueue { if (TerminalListener.inTerm) execute() }
+                }
+            }
+        }
+
+        register<MainThreadPacketReceivedEvent.Pre> {
+            if (! TerminalListener.inTerm) return@register
+            if (! soundsEnabled.value) return@register
+            if (! replaceSound) return@register
+            val packet = event.packet as? ClientboundSoundPacket ?: return@register
+            if (packet.sound.value() != SoundEvents.NOTE_BLOCK_PLING.value()) return@register
+            if (packet.volume != 8f || packet.pitch != 4.047619f) return@register
+            clickSound.action.invoke()
+            event.isCanceled = true
+            replaceSound = false
+        }
+
+        register<ContainerEvent.SlotClick> {
+            if (! TerminalListener.inTerm) return@register
+            if (! soundsEnabled.value) return@register
+            replaceSound = true
         }
     }
 
     private fun drawSlot(ctx: GuiGraphicsExtractor, x: Number, y: Number, color: Color, w: Number = 16, h: Number = 16) {
         when (slotStyle.value) {
-            0 -> Render2D.drawRect(ctx, x, y, w, h, color)
+            0 -> ctx.drawRect(x, y, w, h, color)
             1 -> {
-                Render2D.drawBorder(ctx, x, y, w, h, color)
-                Render2D.drawRect(ctx, x, y, w, h, color.withAlpha(40))
+                ctx.drawBorder(x, y, w, h, color)
+                ctx.drawRect(x, y, w, h, color.withAlpha(40))
             }
 
-            2 -> Render2D.drawFloatingRect(ctx, x, y, w, h, color.darker())
+            2 -> ctx.drawFloatingRect(x, y, w, h, color.darker())
         }
     }
 
     private fun drawCenteredText(ctx: GuiGraphicsExtractor, text: String, slotX: Number, slotY: Number) {
         val centerX = slotX.toFloat() + 8f
-        val centerY = slotY.toFloat() + 8f - mc.font.lineHeight / 2
-        Render2D.drawCenteredString(ctx, text, centerX, centerY, color = overlayTextColor.value)
+        val centerY = slotY.toFloat() + 8f - UGraphics.getFontHeight() / 2
+        ctx.drawCenteredString(text, centerX, centerY, color = overlayTextColor.value)
     }
 
     private fun predict(click: TerminalClick) {
@@ -360,7 +393,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
         val initialWindowId = TerminalListener.lastWindowId
         Scheduler.schedule(resyncTimeout.value.toInt(), resyncTimeout.value.toInt() / 50) {
             if (! TerminalListener.inTerm || initialWindowId != TerminalListener.lastWindowId) return@schedule
-            if (NoammAddons.debugFlags.contains("terminal")) ChatUtils.modMessage("Resync Timeout Triggered")
+            ChatUtils.debug("terminal", "Resync Timeout Triggered")
 
             isClicked = false
             queue.clear()
@@ -374,7 +407,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
     }
 
     private fun sendClickPacket(slot: Int, btn: Int) {
-        mc.gameMode !!.handleContainerInput(
+        gameMode.handleContainerInput(
             TerminalListener.lastWindowId,
             slot,
             if (btn == 0) 2 else btn,
@@ -382,9 +415,7 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
             mc.player !!
         )
 
-        if (NoammAddons.debugFlags.contains("terminal")) {
-            ChatUtils.modMessage("Clicked $slot on ${TerminalListener.currentType?.name}")
-        }
+        ChatUtils.debug("terminal", "Clicked $slot on ${TerminalListener.currentType?.name}")
 
         if (TerminalListener.currentType == TerminalType.STARTWITH) {
             TerminalType.clickedSlot = TerminalListener.lastWindowId to slot
@@ -523,13 +554,19 @@ object TerminalSolver: Feature("Renders solutions for Floor 7 terminals."), ICus
         }
     }
 
-    fun onTerminalOpen() = ::isClicked.set(false)
+    fun onTerminalUpdate() {
+        isClicked = false
+        fcScheduled = false
+        fcScheduler.start()
+    }
 
     fun onTerminalClose() {
+        fcScheduler.cancel()
         queue.clear()
         solution.clear()
         totalClicks = - 1
         clicked = - 1
+        replaceSound = false
     }
 
     override fun isActive() = TerminalListener.inTerm

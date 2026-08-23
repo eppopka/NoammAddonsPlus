@@ -5,11 +5,13 @@ import com.github.noamm9.event.impl.RenderWorldEvent
 import com.github.noamm9.event.impl.TickEvent
 import com.github.noamm9.event.impl.WorldChangeEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.utils.location.LocationUtils
 import com.github.noamm9.utils.location.WorldType
-import com.github.noamm9.utils.render.Render3D
+import com.github.noamm9.utils.render.world.Render3D.renderBoxBounds
+import com.github.noamm9.utils.render.world.Render3D.renderString
+import com.github.noamm9.utils.render.world.Render3D.renderTracer
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.world.entity.decoration.ArmorStand
@@ -130,14 +132,14 @@ object InvisibugESP: Feature("Highlights Invisibug mobs through walls in Galatea
                     "Invisibug (${"%.1f".format(dist)}m)"
                 } else "Invisibug"
 
-                Render3D.renderString(label, pos.add(0.0, 1.3, 0.0), color.value, 1.4f, true)
-                Render3D.renderBoxBounds(event.ctx, AABB.ofSize(pos, 1.0, 1.0, 1.0), color.value, color.value, true, true, true)
+                event.ctx.renderString(label, pos.add(0.0, 1.3, 0.0), color.value, 1.4f, true)
+                event.ctx.renderBoxBounds(AABB.ofSize(pos, 1.0, 1.0, 1.0), color.value, color.value, true, true, true)
             }
 
             if (showTracer.value) {
                 val nearest = confirmed.minByOrNull { it.positions.last().distanceToSqr(player.position()) }
                 if (nearest != null) {
-                    Render3D.renderTracer(event.ctx, nearest.positions.last().add(0.0, 0.5, 0.0), color.value, 2)
+                    event.ctx.renderTracer(nearest.positions.last().add(0.0, 0.5, 0.0), color.value, 2)
                 }
             }
         }

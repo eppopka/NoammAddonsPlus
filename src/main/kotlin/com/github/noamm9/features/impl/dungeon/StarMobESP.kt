@@ -1,12 +1,12 @@
 package com.github.noamm9.features.impl.dungeon
 
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.CheckEntityGlowEvent
 import com.github.noamm9.event.impl.EntityUnloadEvent
 import com.github.noamm9.event.impl.MainThreadPacketReceivedEvent
 import com.github.noamm9.event.impl.WorldChangeEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
 import com.github.noamm9.utils.ChatUtils.formattedText
 import com.github.noamm9.utils.ChatUtils.removeFormatting
 import com.github.noamm9.utils.equalsOneOf
@@ -38,7 +38,7 @@ object StarMobESP: Feature("Highlights all starred mobs in a dungeon.") {
         register<MainThreadPacketReceivedEvent.Post> {
             if (! LocationUtils.inDungeon || inBoss) return@register
             if (event.packet !is ClientboundSetEntityDataPacket) return@register
-            val entity = mc.level?.getEntity(event.packet.id) ?: return@register
+            val entity = level.getEntity(event.packet.id) ?: return@register
             if (entity is ArmorStand) {
                 val name = entity.customName?.formattedText ?: return@register
                 if (name.endsWith("§c❤") && name.contains("✯")) {
@@ -103,7 +103,7 @@ object StarMobESP: Feature("Highlights all starred mobs in a dungeon.") {
 
         possibleEntities.find {
             ! starMobs.contains(it.id) && when (it) {
-                is Player -> ! it.isInvisible && it.uuid.version() == 2 && it != mc.player
+                is Player -> ! it.isInvisible && it.uuid.version() == 2 && it != player
                 is WitherBoss -> false
                 is AbstractArrow -> false
                 else -> true

@@ -1,17 +1,17 @@
 package com.github.noamm9.features.impl.floor7
 
-import com.github.noamm9.event.EventListener
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.TextInputSetting
+import com.github.noamm9.config.types.ToggleSetting
+import com.github.noamm9.event.EventBus
 import com.github.noamm9.event.impl.ChatMessageEvent
 import com.github.noamm9.event.impl.TickEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.TextInputSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
 import com.github.noamm9.utils.containsOneOf
 import com.github.noamm9.utils.dungeons.DungeonListener
 import com.github.noamm9.utils.location.LocationUtils
-import com.github.noamm9.utils.render.Render2D
-import com.github.noamm9.utils.render.Render2D.width
+import com.github.noamm9.utils.render.Render2D.drawCenteredString
+import com.github.noamm9.utils.render.RenderHelper.width
 import net.minecraft.sounds.SoundEvents
 
 object MelodyDisplay: Feature("Displays the current progress someone for melody on screen.") {
@@ -26,8 +26,8 @@ object MelodyDisplay: Feature("Displays the current progress someone for melody 
     private val melodyRegex = Regex("""Party > (?:\[[^]]+]\s)?(\w+):""")
     private var currentState: MelodyState? = null
 
-    private val timer = EventListener.create<TickEvent.Start> {
-        val state = currentState ?: return@create
+    private val timer = EventBus.listener<TickEvent.Start> {
+        val state = currentState ?: return@listener
         val durationMillis = (alertDuration.value * 1000).toLong()
 
         if (System.currentTimeMillis() - state.timestamp > durationMillis) {
@@ -44,7 +44,7 @@ object MelodyDisplay: Feature("Displays the current progress someone for melody 
                 formatMessage(state)
             }
 
-            Render2D.drawCenteredString(ctx, text, 0, 0)
+            ctx.drawCenteredString(text, 0, 0)
 
             return@hudElement text.width().toFloat() to 9f
         }
@@ -57,7 +57,7 @@ object MelodyDisplay: Feature("Displays the current progress someone for melody 
             val clazzName = clazz?.name?.let { "$color$it&r" } ?: "&7Unknown&r"
 
             currentState = MelodyState("$color$name&r", clazzName, progress, System.currentTimeMillis())
-            if (soundEnabled.value) sound.play.action.invoke()
+            if (soundEnabled.value) sound.action.invoke()
             timer.register()
         }
     }

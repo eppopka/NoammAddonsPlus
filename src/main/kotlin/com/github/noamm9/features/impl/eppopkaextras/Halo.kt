@@ -1,13 +1,13 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.RenderWorldEvent
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.SliderSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
 import com.github.noamm9.utils.SmoothHeight
-import com.github.noamm9.utils.render.NoammRenderLayers
-import com.github.noamm9.utils.render.RenderContext
+import com.github.noamm9.utils.render.world.RenderBatcher
+import com.github.noamm9.utils.render.world.RenderContext
 import net.minecraft.world.phys.Vec3
 import java.awt.Color
 import kotlin.math.cos
@@ -44,9 +44,8 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
 
     override fun init() {
         register<RenderWorldEvent> {
-            if (! enabled) return@register
             val p = mc.player ?: return@register
-            if (firstPerson.value && ! event.ctx.camera.isDetached) return@register
+            if (firstPerson.value && mc.options.cameraType.isFirstPerson) return@register
             val pt = mc.deltaTracker.getGameTimeDeltaPartialTick(true)
             val pos = p.getPosition(pt)
 
@@ -62,7 +61,8 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
                 val hue = (System.currentTimeMillis() % 4000L) / 4000f
                 val c = Color(Color.HSBtoRGB(hue, 0.75f, 1f))
                 Color(c.red, c.green, c.blue, alpha)
-            } else Color(base.red, base.green, base.blue, alpha)
+            }
+            else Color(base.red, base.green, base.blue, alpha)
 
             if (fill.value) {
                 val fillCol = Color(col.red, col.green, col.blue, (255 * fillOpacity.value / 100f * opacity.value / 100f).toInt().coerceIn(0, 255))
@@ -75,14 +75,14 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
     /** Filled polygon disc inside the ring. */
     private fun renderDisc(ctx: RenderContext, center: Vec3, radius: Double, color: Color, phase: Boolean) {
         ctx.matrixStack.pushPose()
-        ctx.matrixStack.translate(ctx.camera.position().reverse())
-        val buffer = ctx.consumers.getBuffer(if (phase) NoammRenderLayers.FILLED_THROUGH_WALLS else NoammRenderLayers.FILLED)
+        ctx.matrixStack.translate(- ctx.camera.pos.x, - ctx.camera.pos.y, - ctx.camera.pos.z)
+        val buffer = RenderBatcher.filledBatch(phase)
 
         val r = color.red / 255f
         val g = color.green / 255f
         val b = color.blue / 255f
         val a = color.alpha / 255f
-        val pose = ctx.matrixStack.last()
+        val pose = ctx.uMatrixStack()
         val segments = 48
         val cxF = center.x.toFloat()
         val cyF = center.y.toFloat()
@@ -96,14 +96,14 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
             val x2 = (center.x + radius * cos(a2)).toFloat()
             val z2 = (center.z + radius * sin(a2)).toFloat()
 
-            buffer.addVertex(pose, cxF, cyF, czF).setColor(r, g, b, a)
-            buffer.addVertex(pose, x1, cyF, z1).setColor(r, g, b, a)
-            buffer.addVertex(pose, x2, cyF, z2).setColor(r, g, b, a)
+            buffer.vertex(pose, cxF, cyF, czF, r, g, b, a)
+            buffer.vertex(pose, x1, cyF, z1, r, g, b, a)
+            buffer.vertex(pose, x2, cyF, z2, r, g, b, a)
 
             // reversed winding so the disc is visible from above as well (backface culling)
-            buffer.addVertex(pose, cxF, cyF, czF).setColor(r, g, b, a)
-            buffer.addVertex(pose, x2, cyF, z2).setColor(r, g, b, a)
-            buffer.addVertex(pose, x1, cyF, z1).setColor(r, g, b, a)
+            buffer.vertex(pose, cxF, cyF, czF, r, g, b, a)
+            buffer.vertex(pose, x2, cyF, z2, r, g, b, a)
+            buffer.vertex(pose, x1, cyF, z1, r, g, b, a)
         }
 
         ctx.matrixStack.popPose()
@@ -112,13 +112,13 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
     /**
      * Volumetric glowing ring: a real 3D torus (tube) built from three nested
      * translucent shells — a hot, whitened core tube plus two soft glow tubes
-     * around it. Unlike the old flat band, the halo now has actual thickness
-     * and looks three-dimensional from every angle.
+     * around it. Unlike a flat band, the halo has actual thickness and looks
+     * three-dimensional from every angle.
      */
     private fun renderRing(ctx: RenderContext, center: Vec3, radius: Double, color: Color, thickness: Double, phase: Boolean) {
         ctx.matrixStack.pushPose()
-        ctx.matrixStack.translate(ctx.camera.position().reverse())
-        val buffer = ctx.consumers.getBuffer(if (phase) NoammRenderLayers.FILLED_THROUGH_WALLS else NoammRenderLayers.FILLED)
+        ctx.matrixStack.translate(- ctx.camera.pos.x, - ctx.camera.pos.y, - ctx.camera.pos.z)
+        val buffer = RenderBatcher.filledBatch(phase)
 
         val r = color.red / 255f
         val g = color.green / 255f
@@ -129,7 +129,7 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
         val coreG = g + (1f - g) * 0.5f
         val coreB = b + (1f - b) * 0.5f
 
-        val pose = ctx.matrixStack.last()
+        val pose = ctx.uMatrixStack()
         val segments = 48
         val cross = 8
         val tubeCore = thickness / 200.0
@@ -171,7 +171,7 @@ object Halo: Feature("Renders a customizable halo above your head.", name = "Hal
                     }
 
                     fun emit(v: FloatArray, a: Float) {
-                        buffer.addVertex(pose, v[0], v[1], v[2]).setColor(cr, cg, cb, a)
+                        buffer.vertex(pose, v[0], v[1], v[2], cr, cg, cb, a)
                     }
 
                     val v11 = vx(t1, p1)

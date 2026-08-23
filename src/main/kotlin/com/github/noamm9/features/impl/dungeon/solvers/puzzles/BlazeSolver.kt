@@ -1,7 +1,7 @@
 package com.github.noamm9.features.impl.dungeon.solvers.puzzles
 
 import com.github.noamm9.NoammAddons.mc
-import com.github.noamm9.event.EventListener
+import com.github.noamm9.event.EventBus
 import com.github.noamm9.event.impl.CheckEntityGlowEvent
 import com.github.noamm9.event.impl.DungeonEvent
 import com.github.noamm9.event.impl.TickEvent
@@ -14,8 +14,8 @@ import com.github.noamm9.features.impl.dungeon.solvers.PuzzleSolvers.thirdBlazeC
 import com.github.noamm9.utils.ChatUtils.sendPartyMessage
 import com.github.noamm9.utils.ChatUtils.unformattedText
 import com.github.noamm9.utils.MathUtils.add
-import com.github.noamm9.utils.render.Render3D
-import com.github.noamm9.utils.render.RenderContext
+import com.github.noamm9.utils.render.world.Render3D.renderLine
+import com.github.noamm9.utils.render.world.RenderContext
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.monster.Blaze
 import java.awt.Color
@@ -56,8 +56,7 @@ object BlazeSolver: PuzzleSolver {
             if (i >= blazeCount.value) return@forEachIndexed
             val prev = blazes.getOrNull(i - 1) ?: return@forEachIndexed
 
-            Render3D.renderLine(
-                ctx,
+            ctx.renderLine(
                 prev.position().add(y = prev.bbHeight / 2.0),
                 entity.position().add(y = entity.bbHeight / 2.0),
                 lineColor.value
@@ -65,7 +64,7 @@ object BlazeSolver: PuzzleSolver {
         }
     }
 
-    private val tickListener = EventListener.create<TickEvent.Start> {
+    private val tickListener = EventBus.listener<TickEvent.Start> {
         blazes.clear()
         hpMap.clear()
 

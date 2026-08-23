@@ -1,9 +1,9 @@
 package com.github.noamm9.features.impl.dungeon.solvers
 
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.*
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.impl.ColorSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
 import com.github.noamm9.utils.ChatUtils
 import com.github.noamm9.utils.ChatUtils.unformattedText
 import com.github.noamm9.utils.ColorUtils
@@ -14,12 +14,13 @@ import com.github.noamm9.utils.Utils.favoriteColor
 import com.github.noamm9.utils.WorldUtils
 import com.github.noamm9.utils.dungeons.DungeonListener.dungeonTeammates
 import com.github.noamm9.utils.location.LocationUtils
-import com.github.noamm9.utils.render.Render2D
-import com.github.noamm9.utils.render.Render2D.width
-import com.github.noamm9.utils.render.Render3D
+import com.github.noamm9.utils.render.Render2D.drawCenteredString
+import com.github.noamm9.utils.render.world.Render3D.renderString
+import com.github.noamm9.utils.render.world.Render3D.renderTracer
 import com.github.noamm9.utils.render.RenderHelper.renderVec
+import com.github.noamm9.utils.render.RenderHelper.width
+import gg.essential.universal.USound
 import net.minecraft.client.player.AbstractClientPlayer
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.BlockPos
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.decoration.ArmorStand
@@ -58,7 +59,7 @@ object LividSolver: Feature() {
             val displayTicks = if (example) ticks / 2 else timer
             val color = ColorUtils.colorCodeByPercent(ticks - displayTicks, ticks, true)
             val text = "&5Livid Invulnerability: $color${(displayTicks / 20.0).toFixed(1)}"
-            Render2D.drawCenteredString(ctx, text, 0, 0)
+            ctx.drawCenteredString(text, 0, 0)
             text.width().toFloat() to 9f
         }
 
@@ -84,8 +85,8 @@ object LividSolver: Feature() {
             if (livid.isDeadOrDying) return@register
             if (livid.isSleeping) return@register
 
-            if (tracer.value) Render3D.renderTracer(event.ctx, livid.renderVec.add(y = 0.9), tracerColor.value)
-            if (showHp.value) Render3D.renderString(
+            if (tracer.value) event.ctx.renderTracer(livid.renderVec.add(y = 0.9), tracerColor.value)
+            if (showHp.value) event.ctx.renderString(
                 ColorUtils.colorCodeByPercent(livid.health, livid.maxHealth) + NumbersUtils.format(livid.health),
                 livid.renderVec.add(y = 3.0), scale = 1.5f
             )
@@ -96,7 +97,7 @@ object LividSolver: Feature() {
             val targetLivid = lividMap[WorldUtils.getBlockAt(ceilingWoolBlock)] ?: return@register
             val currentLivid = lividId.livid
             if (currentLivid?.gameProfile?.name == targetLivid && currentLivid.isRemoved) return@register
-            lividId = mc.level?.entitiesForRendering()?.asSequence()?.filterIsInstance<AbstractClientPlayer>()?.find {
+            lividId = level.entitiesForRendering().asSequence().filterIsInstance<AbstractClientPlayer>().find {
                 it.gameProfile.name == targetLivid
             }?.id
         }
@@ -112,7 +113,7 @@ object LividSolver: Feature() {
             if (timer > 0) timer --
             if (timer == 0) {
                 if (iceSprayTitle.value) ChatUtils.showTitle("&bIce Spray Livid!")
-                if (iceSpraySound.value) mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1f))
+                if (iceSpraySound.value) USound.playSoundStatic(SoundEvents.NOTE_BLOCK_PLING, 0.25f, 1f)
                 timer = - 1
             }
         }
@@ -123,5 +124,5 @@ object LividSolver: Feature() {
         }
     }
 
-    private val Int?.livid get() = this?.let { mc.level?.getEntity(it) as? AbstractClientPlayer }
+    private val Int?.livid get() = this?.let { level.getEntity(it) as? AbstractClientPlayer }
 }

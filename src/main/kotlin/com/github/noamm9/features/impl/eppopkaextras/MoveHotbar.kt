@@ -1,12 +1,13 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
-import com.github.noamm9.NoammAddons
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.ClickGuiScreen
-import com.github.noamm9.ui.clickgui.components.impl.ButtonSetting
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
+import com.github.noamm9.ui.clickgui.ClickGuis
+import com.github.noamm9.config.types.ButtonSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.ui.hud.HudEditorScreen
-import com.github.noamm9.utils.render.Render2D
+import com.github.noamm9.utils.GuiUtils
+import com.github.noamm9.utils.render.Render2D.drawBorder
+import com.github.noamm9.utils.render.Render2D.drawRect
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.resources.Identifier
@@ -27,8 +28,8 @@ object MoveHotbar: Feature("Move and scale the vanilla hotbar. Drag the box in t
     private val moveInfoBar by ToggleSetting("Move XP Bar", false).withDescription("The XP/info bar (and level number) follows the hotbar.")
 
     private val editButton by ButtonSetting("Edit Position (HUD Editor)") {
-        ClickGuiScreen.onClose()
-        NoammAddons.screen = HudEditorScreen()
+        ClickGuis.closeOpen()
+        GuiUtils.setScreen(HudEditorScreen())
     }
 
     private val resetButton by ButtonSetting("Reset Position") {
@@ -44,9 +45,9 @@ object MoveHotbar: Feature("Move and scale the vanilla hotbar. Drag the box in t
     // draggable placeholder box is drawn inside the HUD Editor (example mode).
     private val hud = hudElement("Vanilla Hotbar") { ctx, example ->
         if (example) {
-            Render2D.drawRect(ctx, 0f, 0f, 182f, 22f, Color(40, 120, 200, 70))
-            Render2D.drawBorder(ctx, 0f, 0f, 182f, 22f, Color(90, 170, 255, 220))
-            for (i in 1..8) Render2D.drawRect(ctx, i * 20.2f, 1f, 1f, 20f, Color(90, 170, 255, 120))
+            ctx.drawRect(0f, 0f, 182f, 22f, Color(40, 120, 200, 70))
+            ctx.drawBorder(0f, 0f, 182f, 22f, Color(90, 170, 255, 220))
+            for (i in 1..8) ctx.drawRect(i * 20.2f, 1f, 1f, 20f, Color(90, 170, 255, 120))
         }
         182f to 22f
     }

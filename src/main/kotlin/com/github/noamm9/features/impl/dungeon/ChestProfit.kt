@@ -1,17 +1,19 @@
 package com.github.noamm9.features.impl.dungeon
 
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.ContainerEvent
 import com.github.noamm9.event.impl.ContainerFullyOpenedEvent
 import com.github.noamm9.event.impl.WorldChangeEvent
 import com.github.noamm9.features.Feature
 import com.github.noamm9.init.DataDownloader
 import com.github.noamm9.init.NetworkLoop
-import com.github.noamm9.ui.clickgui.components.impl.ToggleSetting
+import com.github.noamm9.ui.notification.NotificationManager
 import com.github.noamm9.utils.ChatUtils.formattedText
 import com.github.noamm9.utils.ChatUtils.removeFormatting
 import com.github.noamm9.utils.ChatUtils.unformattedText
 import com.github.noamm9.utils.ColorUtils.withAlpha
-import com.github.noamm9.utils.MathUtils.Vec3
+import com.github.noamm9.utils.MathUtils.vec
 import com.github.noamm9.utils.NumbersUtils
 import com.github.noamm9.utils.NumbersUtils.romanToDecimal
 import com.github.noamm9.utils.equalsOneOf
@@ -20,9 +22,9 @@ import com.github.noamm9.utils.items.ItemUtils.skyblockId
 import com.github.noamm9.utils.location.LocationUtils
 import com.github.noamm9.utils.location.WorldType
 import com.github.noamm9.utils.remove
-import com.github.noamm9.utils.render.Render2D
+import com.github.noamm9.utils.render.Render2D.drawString
 import com.github.noamm9.utils.render.Render2D.highlight
-import com.github.noamm9.utils.render.Render2D.width
+import com.github.noamm9.utils.render.RenderHelper.width
 import com.github.noamm9.utils.startsWithOneOf
 import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.world.item.ItemStack
@@ -31,11 +33,12 @@ import java.awt.Color
 
 object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
     private val hud by ToggleSetting("HUD Display", true).section("General")
+    private val rerollValue by SliderSetting("Reroll Value", 5, 0, 100, 1, "M").withDescription("Prevents you from rerolling a chest if its profit is &b&lbigger&r then the &avalue in milions&r.\n\n&eoverride by pressing CTRL&r.\nset to 0 to disable")
     private val includeEssence by ToggleSetting("Includes Essence", true)
     private val croesusChestsProfit by ToggleSetting("Croesus Chests Profit", true).section("Croesus")
     private val croesusChestHighlight by ToggleSetting("Highlight Croesus Chests", true)
     private val hideRedChests by ToggleSetting("Hide Opened Chests", true)
-    private val croesusKismetDisplay by ToggleSetting("Highlight Rerolled Chests", true)
+    private val croesusKismetDisplay by ToggleSetting("Mark Rerolled Chests", true).jsonName("Highlight Rerolled Chests")
 
     private val blackList by lazy { DataDownloader.loadJson<List<String>>("blacklistDrops.json") }
 
@@ -47,7 +50,7 @@ object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
     private var sortedChestsCache = emptyList<DungeonChest>()
 
     private val feather by lazy { ItemStack(Items.FEATHER) }
-    private val npcLoc = Vec3(- 28, 119, 35)
+    private val npcLoc = vec(- 28, 119, 35)
 
     override fun init() {
         register<WorldChangeEvent> {
@@ -61,7 +64,7 @@ object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
             enabled = { hud.value },
             shouldDraw = {
                 val world = LocationUtils.world
-                val distance = (mc.player?.distanceToSqr(npcLoc) ?: .0) <= 150
+                val distance = player.distanceToSqr(npcLoc) <= 150
                 world == WorldType.Catacombs || (world == WorldType.DungeonHub && distance)
             }
         ) { ctx, example ->
@@ -79,7 +82,7 @@ object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
 
             var maxWidth = 0f
             text.forEachIndexed { i, (chest, str) ->
-                Render2D.drawString(ctx, str, 0f, i * 9f, chest.color)
+                ctx.drawString(str, 0f, i * 9f, chest.color)
                 maxWidth = maxOf(maxWidth, str.width().toFloat())
             }
 
@@ -103,7 +106,7 @@ object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
 
                     var profit = - getChestCost(lore)
 
-                    event.items.forEach { (slot, stack) ->
+                    event.items.forEach { (_, stack) ->
                         if (stack.item == Items.GRAY_STAINED_GLASS_PANE) return@forEach
                         val value = getItemValue(stack)
                         profit += value
@@ -159,15 +162,14 @@ object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
                 DungeonChest.getFromName(titleName)?.let {
                     val color = if (it.profit < 0) "§4" else "§a"
                     val text = "Profit: $color${NumbersUtils.format(it.profit)}  "
-                    Render2D.drawString(event.context, text, width - text.width(), 6f)
+                    event.context.drawString(text, width - text.width(), 6f)
                 } ?: run {
                     if (croesusChestsProfit.value && croesusChestRegex.matches(titleName)) {
                         sortedChestsCache.forEachIndexed { index, chest ->
                             val color = if (chest.profit < 0) "§4" else "§a"
                             val text = "${chest.displayText}: $color${NumbersUtils.format(chest.profit)}§r"
 
-                            Render2D.drawString(
-                                event.context,
+                            event.context.drawString(
                                 text,
                                 width * 1.15f,
                                 index * 9f + height / 6f,
@@ -226,10 +228,25 @@ object ChestProfit: Feature("Dungeon Chest Profit Calculator") {
                     pose.pushMatrix()
                     pose.scale(0.7f)
                     pose.translate((event.slot.x + 7) / 0.7f, (event.slot.y + 7) / 0.7f)
-                    Render2D.renderItem(event.context, feather, 0, 0)
+                    event.context.item(feather, 0, 0)
                     pose.popMatrix()
                 }
             }
+        }
+
+        register<ContainerEvent.SlotClick> {
+            if (rerollValue.value == 0) return@register
+            if (event.slotId != 50) return@register
+            if (event.screen !is ContainerScreen) return@register
+            if (mc.hasControlDown()) return@register
+            if (! LocationUtils.world.equalsOneOf(WorldType.DungeonHub, WorldType.Catacombs)) return@register
+            val chest = DungeonChest.getFromName(event.screen.title.unformattedText) ?: return@register
+            if (chest.profit <= rerollValue.value * 1_000_000L) return@register
+            val lastLine = player.containerMenu.getSlot(50).item.lore.last().removeFormatting()
+            if (lastLine == "You already rerolled a chest!") return@register
+            if (lastLine != "Click to reroll this chest!") return@register
+            event.isCanceled = true
+            NotificationManager.push("Blocked Rerolling Chest", "Its profit dumass.\nPress CTRL to override")
         }
     }
 

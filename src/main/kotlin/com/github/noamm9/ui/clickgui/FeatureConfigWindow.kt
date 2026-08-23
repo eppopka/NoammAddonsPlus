@@ -1,9 +1,11 @@
 package com.github.noamm9.ui.clickgui
 
-import com.github.noamm9.NoammAddons
 import com.github.noamm9.features.Feature
-import com.github.noamm9.ui.clickgui.components.Setting
 import com.github.noamm9.ui.clickgui.components.Style
+import com.github.noamm9.ui.clickgui.components.Widget
+import com.github.noamm9.ui.clickgui.components.WidgetFactory
+import com.github.noamm9.ui.clickgui.components.impl.CategoryWidget
+import com.github.noamm9.ui.clickgui.components.impl.SeparatorWidget
 import com.github.noamm9.ui.clickgui.enums.WindowClickAction
 import com.github.noamm9.ui.utils.Animation
 import com.github.noamm9.ui.utils.MouseHelper
@@ -11,9 +13,10 @@ import com.github.noamm9.ui.utils.ResizeCorner
 import com.github.noamm9.ui.utils.Resolution
 import com.github.noamm9.utils.ColorUtils.withAlpha
 import com.github.noamm9.utils.equalsOneOf
-import com.github.noamm9.utils.render.Render2D
+import com.github.noamm9.utils.render.Render2D.drawBorder
+import com.github.noamm9.utils.render.Render2D.drawCenteredString
+import com.github.noamm9.utils.render.Render2D.drawRect
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import org.lwjgl.glfw.GLFW
 import java.awt.Color
 
 class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, startWidth: Float, startHeight: Float) {
@@ -35,17 +38,34 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
     private var width = startWidth
     private var height = startHeight
 
-    private var visibleSettings = emptyList<Setting<*>>()
+    private var visibleWidgets = emptyList<Widget<*>>()
     private val scrollAnim = Animation(200L)
     private var scrollTarget = 0f
     private var maxScroll = 0f
+
+    val settings = buildList {
+        val widgets = feature.configSettings.mapNotNull(WidgetFactory::fromSetting)
+        var lastSection: String? = null
+
+        for (widget in widgets) {
+            val section = widget.config.section
+            if (section != null && section != lastSection) {
+                val sectionSettings = widgets.dropWhile { it !== widget }.takeWhile { it.config.section == section }
+                val sectionVisibility = { sectionSettings.any { it.config.visibility() } }
+                if (isNotEmpty()) add(SeparatorWidget().also { it.config.visibility = sectionVisibility })
+                add(CategoryWidget(section).also { it.config.visibility = sectionVisibility })
+                lastSection = section
+            }
+            add(widget)
+        }
+    }
 
     private var contentLeft = startX + windowPadding
     private var contentTop = startY + titleBarHeight + 8f
     private var contentRight = startX + startWidth - windowPadding
     private var contentBottom = startY + startHeight - bottomPadding
 
-    private var dragging = false
+    var dragging = false
     private var dragOffsetX = 0f
     private var dragOffsetY = 0f
 
@@ -68,7 +88,6 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
     fun render(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, focused: Boolean) {
         val mx = mouseX.toFloat()
         val my = mouseY.toFloat()
-        if (! dragging) MouseHelper.setCursor(getResizeCorner(mx, my).cursor)
 
         updateInteraction(mx, my)
         clampToScreen()
@@ -76,16 +95,16 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         val frameColor = if (focused) Color(255, 255, 255, 40) else Color(255, 255, 255, 24)
         val closeHovered = isInsideCloseButton(mx, my)
 
-        Render2D.drawRect(context, x - 2f, y - 2f, width + 4f, height + 4f, Color(0, 0, 0, 70))
-        Render2D.drawRect(context, x, y, width, height, Color(16, 16, 16, 235))
-        Render2D.drawRect(context, x, y, width, titleBarHeight, Color(24, 24, 24, 245))
-        Render2D.drawRect(context, x, y, width, 2f, Style.accentColor.withAlpha(if (focused) 255 else 180))
-        Render2D.drawBorder(context, x, y, width, height, frameColor)
+        context.drawRect(x - 2f, y - 2f, width + 4f, height + 4f, Color(0, 0, 0, 70))
+        context.drawRect(x, y, width, height, Color(16, 16, 16, 235))
+        context.drawRect(x, y, width, titleBarHeight, Color(24, 24, 24, 245))
+        context.drawRect(x, y, width, 2f, Style.accentColor.withAlpha(if (focused) 255 else 180))
+        context.drawBorder(x, y, width, height, frameColor)
 
-        Render2D.drawCenteredString(context, "§l${feature.name}", x + (width / 2f), y + 8f)
+        context.drawCenteredString("§l${feature.name}", x + (width / 2f), y + 8f)
         drawCloseButton(context, closeHovered)
 
-        visibleSettings = feature.configSettings.filter { it.visibility.invoke() }
+        visibleWidgets = settings.filter { it.config.visibility.invoke() }
 
         contentLeft = x + windowPadding
         contentTop = y + titleBarHeight + 8f
@@ -94,11 +113,11 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
 
         val viewportWidth = (contentRight - contentLeft).coerceAtLeast(120f)
         val viewportHeight = (contentBottom - contentTop).coerceAtLeast(40f)
-        val totalContentHeight = if (visibleSettings.isEmpty()) {
+        val totalContentHeight = if (visibleWidgets.isEmpty()) {
             0f
         }
         else {
-            visibleSettings.sumOf { it.height }.toFloat() + ((visibleSettings.size - 1) * settingSpacing)
+            visibleWidgets.sumOf { it.height }.toFloat() + ((visibleWidgets.size - 1) * settingSpacing)
         }
 
         maxScroll = (totalContentHeight - viewportHeight).coerceAtLeast(0f)
@@ -114,9 +133,8 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
 
         context.enableScissor(contentLeft.toInt(), contentTop.toInt(), contentRight.toInt(), contentBottom.toInt())
 
-        if (visibleSettings.isEmpty()) {
-            Render2D.drawCenteredString(
-                context,
+        if (visibleWidgets.isEmpty()) {
+            context.drawCenteredString(
                 "No visible settings",
                 x + (width / 2f),
                 contentTop + (viewportHeight / 2f) - 5f,
@@ -127,7 +145,7 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         else {
             var currentY = contentTop - scrollAnim.value
 
-            visibleSettings.forEach { setting ->
+            visibleWidgets.forEach { setting ->
                 setting.x = contentLeft.toInt()
                 setting.y = currentY.toInt()
                 setting.width = settingWidth
@@ -139,7 +157,7 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
                     isInsideContent(mouseX.toFloat(), mouseY.toFloat())
 
                 if (isHovered) {
-                    TooltipManager.hover(setting.description, mouseX, mouseY)
+                    TooltipManager.hover(setting.config.description, mouseX, mouseY)
                 }
 
                 currentY += setting.height + settingSpacing
@@ -160,8 +178,8 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
             scrollbarThumbH = thumbHeight
             scrollbarViewportH = viewportHeight
 
-            Render2D.drawRect(context, barX, contentTop, barWidth, viewportHeight, Color(255, 255, 255, 15))
-            Render2D.drawRect(context, barX, thumbY, barWidth, thumbHeight, Style.accentColor.withAlpha(if (focused) 180 else 140))
+            context.drawRect(barX, contentTop, barWidth, viewportHeight, Color(255, 255, 255, 15))
+            context.drawRect(barX, thumbY, barWidth, thumbHeight, Style.accentColor.withAlpha(if (focused) 180 else 140))
         }
     }
 
@@ -176,13 +194,11 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         if (button == 0) {
             val hoveredHandle = getResizeCorner(mx, my)
             if (hoveredHandle != ResizeCorner.NONE) {
-                blur()
                 beginResize(hoveredHandle, mx, my)
                 return WindowClickAction.CONSUMED
             }
 
             if (mx >= x && mx <= x + width && my >= y && my <= y + titleBarHeight) {
-                blur()
                 dragging = true
                 dragOffsetX = mx - x
                 dragOffsetY = my - y
@@ -211,7 +227,7 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         }
 
         if (isInsideContent(mx, my)) {
-            visibleSettings.forEach {
+            visibleWidgets.forEach {
                 if (it.mouseClicked(mx.toDouble(), my.toDouble(), button)) {
                     return WindowClickAction.CONSUMED
                 }
@@ -228,11 +244,11 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
             scrollbarDragging = false
         }
 
-        feature.configSettings.forEach { it.mouseReleased(button) }
+        visibleWidgets.forEach { it.mouseReleased(button) }
     }
 
     fun mouseScrolled(mouseX: Int, mouseY: Int, delta: Double): Boolean {
-        visibleSettings.forEach {
+        visibleWidgets.forEach {
             if (it.mouseScrolled(mouseX, mouseY, delta)) {
                 return true
             }
@@ -249,7 +265,7 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
     }
 
     fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
-        visibleSettings.forEach {
+        visibleWidgets.forEach {
             if (it.keyPressed(keyCode, scanCode, modifiers)) {
                 return true
             }
@@ -258,7 +274,7 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
     }
 
     fun charTyped(codePoint: Char): Boolean {
-        visibleSettings.forEach {
+        visibleWidgets.forEach {
             if (it.charTyped(codePoint)) {
                 return true
             }
@@ -266,13 +282,14 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         return false
     }
 
-    fun blur() {
-        resizeCorner = ResizeCorner.NONE
-        dragging = false
-    }
-
     fun contains(mouseX: Float, mouseY: Float): Boolean {
         return mouseX >= x && mouseX <= x + width && mouseY >= y && mouseY <= y + height
+    }
+
+    fun cursorAt(mouseX: Float, mouseY: Float) = when {
+        resizeCorner != ResizeCorner.NONE -> resizeCorner.cursor
+        contains(mouseX, mouseY) -> getResizeCorner(mouseX, mouseY).cursor
+        else -> null
     }
 
     fun clampToScreen() {
@@ -299,7 +316,6 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         if (dragging) {
             x = (mouseX - dragOffsetX).coerceIn(0f, (Resolution.width - width).coerceAtLeast(0f))
             y = (mouseY - dragOffsetY).coerceIn(0f, (Resolution.height - height).coerceAtLeast(0f))
-            GLFW.glfwSetCursor(NoammAddons.mc.window.handle(), GLFW.glfwCreateStandardCursor(GLFW.GLFW_RESIZE_ALL_CURSOR))
             return
         }
 
@@ -368,7 +384,7 @@ class FeatureConfigWindow(val feature: Feature, startX: Float, startY: Float, st
         val closeY = y + ((titleBarHeight - closeButtonSize) / 2f)
         val background = if (hovered) Color(180, 60, 60, 220) else Color(255, 255, 255, 18)
 
-        Render2D.drawRect(context, closeX, closeY, closeButtonSize, closeButtonSize, background)
-        Render2D.drawCenteredString(context, "\u00D7", closeX + (closeButtonSize / 2f), closeY + 3f)
+        context.drawRect(closeX, closeY, closeButtonSize, closeButtonSize, background)
+        context.drawCenteredString("\u00D7", closeX + (closeButtonSize / 2f), closeY + 3f)
     }
 }

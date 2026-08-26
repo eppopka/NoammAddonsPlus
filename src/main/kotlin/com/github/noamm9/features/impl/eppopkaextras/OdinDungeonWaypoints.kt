@@ -16,6 +16,7 @@ import com.github.noamm9.event.impl.RenderWorldEvent
 import com.github.noamm9.event.impl.WorldChangeEvent
 import com.github.noamm9.features.Feature
 import com.github.noamm9.features.impl.eppopkaextras.waypoints.OdinWaypointCodec
+import com.github.noamm9.features.impl.eppopkaextras.waypoints.RouteSteps
 import com.github.noamm9.init.types.ICommandProvider
 import com.github.noamm9.utils.ChatUtils
 import com.github.noamm9.utils.ColorUtils.withAlpha
@@ -72,12 +73,28 @@ object OdinDungeonWaypoints: Feature(
     private val titleScale by SliderSetting("Title Scale", 1f, 0.1f, 4f, 0.1f)
         .withDescription("Scale of waypoint titles rendered in the world.")
 
+    private val titleColorMode by DropdownSetting("Title Color", 0, listOf("Waypoint Color", "White", "Custom"))
+        .withDescription("Whether titles follow the colour of their waypoint or use a fixed one.")
+
+    private val titleCustomColor by ColorSetting("Custom Title Color", Color.WHITE, false)
+        .withDescription("Colour used for every title when Title Color is set to Custom.")
+        .showIf { titleColorMode.value == 2 }
+
+    private val titleCentered by ToggleSetting("Title In Block", false)
+        .withDescription("On: the title sits in the middle of the block. Off: it floats above it.")
+
+    private val titleOffsetX by SliderSetting("Title Offset X", 0f, - 3f, 3f, 0.05f)
+        .withDescription("Moves the title relative to its waypoint.")
+
+    private val titleOffsetY by SliderSetting("Title Offset Y", 0f, - 3f, 3f, 0.05f)
+    private val titleOffsetZ by SliderSetting("Title Offset Z", 0f, - 3f, 3f, 0.05f)
+
     private val globalPhase by ToggleSetting("Global Through Walls", false)
         .withDescription("Forces every waypoint to render through walls, ignoring its own setting.")
 
     private val addLines by ToggleSetting("Add Lines", false)
         .section("Route Lines")
-        .withDescription("Connects waypoints whose titles are numbers, in numeric order, so a numbered route draws itself as a path.")
+        .withDescription("Connects numbered waypoints in order, so a numbered route draws itself as a path. Titles may carry a note (\"1 item\") or several steps (\"2 / 4\").")
 
     private val lineColor by ColorSetting("Line Color", Color(255, 255, 255, 200), true)
         .withDescription("Colour of the route line.")
@@ -98,6 +115,18 @@ object OdinDungeonWaypoints: Feature(
         .withDescription("Leaves out waypoints whose secret is already taken, so the line always points at what is left.")
         .showIf { addLines.value }
 
+    private val lineFollow by ToggleSetting("Follow Progress", true)
+        .withDescription("Only draws the route from the step you are standing on onwards, so passed segments disappear.")
+        .showIf { addLines.value }
+
+    private val lineReach by SliderSetting("Step Radius", 4f, 1f, 15f, 0.5f)
+        .withDescription("How close you must be to a waypoint for it to count as the step you are on.")
+        .showIf { addLines.value && lineFollow.value }
+
+    private val lineAhead by SliderSetting("Segments Ahead", 1, 1, 20, 1)
+        .withDescription("How many segments are drawn at once, counted from the step you are on.")
+        .showIf { addLines.value && lineFollow.value }
+
     private val nextType by DropdownSetting("Waypoint Type", 1, OdinWaypointCodec.TYPE_NAMES)
         .section("Next Waypoint")
         .withDescription("Secret waypoints hide themselves once you collect the secret; the others always stay.")
@@ -106,7 +135,7 @@ object OdinDungeonWaypoints: Feature(
         .withDescription("Colour of the next waypoint you place.")
 
     private val nextTitle by TextInputSetting("Title", "")
-        .withDescription("Text drawn above the next waypoint. Use plain numbers (1, 2, 3...) to build a route for Add Lines.")
+        .withDescription("Text drawn above the next waypoint. Start it with a step number to join the route: \"1\", \"1 item\", or \"2 / 4\" for a block used twice.")
 
     private val nextFilled by ToggleSetting("Filled", false)
         .withDescription("Fill the box instead of only drawing its outline.")
@@ -183,8 +212,8 @@ object OdinDungeonWaypoints: Feature(
             (box.minZ + box.maxZ) / 2.0
         )
 
-        /** Title parsed as a number, used to order the route line. */
-        val order: Int? = data.title?.trim()?.toIntOrNull()
+        /** Title parsed as route steps; a block reused later carries several. */
+        val steps: List<Int> = RouteSteps.parse(data.title)
     }
 
     private val storage = PogObject("odinDungeonWaypoints", mutableMapOf<String, MutableList<Waypoint>>())
@@ -242,8 +271,13 @@ object OdinDungeonWaypoints: Feature(
                 )
 
                 wp.data.title?.takeIf(String::isNotBlank)?.let { title ->
-                    val above = Vec3(wp.center.x, wp.box.maxY + 0.3, wp.center.z)
-                    event.ctx.renderString(title, above, wp.data.color, titleScale.value, phase)
+                    val baseY = if (titleCentered.value) wp.center.y else wp.box.maxY + 0.3
+                    val at = Vec3(
+                        wp.center.x + titleOffsetX.value,
+                        baseY + titleOffsetY.value,
+                        wp.center.z + titleOffsetZ.value
+                    )
+                    event.ctx.renderString(title, at, titleColor(wp.data.color), titleScale.value, phase)
                 }
             }
 
@@ -358,25 +392,57 @@ object OdinDungeonWaypoints: Feature(
 
     // —— route lines ——
 
+    /** Colour used for a title, per the Title Color setting. */
+    private fun titleColor(waypointColor: Color) = when (titleColorMode.value) {
+        1 -> Color.WHITE
+        2 -> titleCustomColor.value
+        else -> waypointColor
+    }
+
     /**
-     * Connects numbered waypoints in numeric order.
+     * Connects the waypoints of a numbered route in step order.
      *
-     * Only titles that parse as plain integers take part, so text labels can live
-     * next to a numbered route without bending the path.
+     * A waypoint takes part when its title starts with a step number; the rest of
+     * the title is free text ("1 item"), and a block used twice lists every step it
+     * serves ("2 / 4"), so it appears at each of those places in the path.
+     *
+     * With Follow Progress on, only the segments from the step you are standing on
+     * are drawn: walking the route makes the passed part disappear and keeps the
+     * next hop in front of you.
      */
     private fun drawRouteLines(ctx: com.github.noamm9.utils.render.world.RenderContext) {
+        // One entry per (step, waypoint), so a waypoint serving steps 2 and 4 is
+        // visited at both points of the path.
         val route = active.asSequence()
-            .filter { it.order != null }
+            .filter { it.steps.isNotEmpty() }
             .filter { ! (lineSkipCollected.value && it.collected) }
-            .sortedBy { it.order }
+            .flatMap { wp -> wp.steps.asSequence().map { step -> step to wp } }
+            .sortedBy { it.first }
+            .map { it.second }
             .toList()
 
         if (route.size < 2) return
 
+        var from = 0
+        var segments = route.size - 1
+
+        if (lineFollow.value) {
+            val player = mc.player?.position()
+            if (player != null) {
+                val reachSq = lineReach.value.toDouble() * lineReach.value.toDouble()
+                // The last step within reach wins: standing between two visits of the
+                // same block should point at the later hop, not send you back.
+                val standingOn = route.indices.lastOrNull { route[it].center.distanceToSqr(player) <= reachSq }
+                if (standingOn != null) from = standingOn.coerceAtMost(route.size - 2)
+            }
+            segments = lineAhead.value
+        }
+
         val phase = linePhase.value
         val width = lineWidth.value
+        val last = (from + segments).coerceAtMost(route.size - 1)
 
-        for (i in 0 until route.size - 1) {
+        for (i in from until last) {
             val color = if (! lineRainbow.value) lineColor.value
             else {
                 // Hue drifts along the path and with time, so the direction of travel

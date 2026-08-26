@@ -472,7 +472,9 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
         val titleY = lerpF(cy - 10f, 34f, m) + (1f - easeOutCubic(openLin)) * 14f
         val titleScale = lerpF(2f, 1.3f, m) * (0.85f + 0.15f * easeOutBack(openLin))
         val pulse = (sin(t * 1.5) * 0.5 + 0.5).toFloat()
-        // Soft accent bloom behind the wordmark, then the animated wordmark itself.
+        // Plate first, then the accent bloom, then the wordmark itself - otherwise
+        // the plate would cover the bloom.
+        if (ClickGui.titleBackdrop.value) BrandTitle.drawBackdropCentered(context, titleX, titleY, titleScale, fade)
         BrandTitle.drawCentered(context, titleX, titleY - 1f, titleScale + 0.25f, (60 + 50 * pulse) / 255f * fade, shadow = false)
         BrandTitle.drawCentered(context, titleX, titleY, titleScale, fade)
 

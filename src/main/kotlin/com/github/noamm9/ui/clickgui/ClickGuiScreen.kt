@@ -70,6 +70,7 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")), ClickGuis.ConfigScr
         TooltipManager.reset()
 
         context.drawVerticalGradient(0, 0, Resolution.width, Resolution.height, Color(0, 0, 0, 100), Color(0, 0, 0, 150))
+        context.drawBrand()
         context.drawSearchBar(mX.toFloat(), mY.toFloat())
         context.drawHudButton(mX.toFloat(), mY.toFloat())
         context.drawDiscordButton(mX.toFloat(), mY.toFloat())
@@ -86,6 +87,16 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")), ClickGuis.ConfigScr
 
         TooltipManager.draw(context, Resolution.width, Resolution.height)
         Resolution.pop(context)
+    }
+
+    /**
+     * Animated wordmark plus credit line, drawn under the panels so a panel
+     * dragged over it stays readable.
+     */
+    private fun GuiGraphicsExtractor.drawBrand() {
+        val centerX = Resolution.width / 2f
+        BrandTitle.drawCentered(this, centerX, 6f, scale = 1.6f)
+        BrandTitle.drawCredits(this, centerX, 24f, 0.63f)
     }
 
     private fun GuiGraphicsExtractor.drawSearchBar(mX: Float, mY: Float) {

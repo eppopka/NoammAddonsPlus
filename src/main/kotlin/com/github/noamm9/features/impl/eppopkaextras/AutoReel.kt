@@ -1,5 +1,7 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
+//#if CHEAT
+
 import com.github.noamm9.event.impl.TickEvent
 import com.github.noamm9.features.Feature
 import com.github.noamm9.mixin.IKeyMapping
@@ -105,3 +107,4 @@ object AutoReel: Feature(name = "Auto Reel") {
         }
     }
 }
+//#endif

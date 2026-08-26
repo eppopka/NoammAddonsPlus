@@ -472,28 +472,12 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
         val titleY = lerpF(cy - 10f, 34f, m) + (1f - easeOutCubic(openLin)) * 14f
         val titleScale = lerpF(2f, 1.3f, m) * (0.85f + 0.15f * easeOutBack(openLin))
         val pulse = (sin(t * 1.5) * 0.5 + 0.5).toFloat()
-        context.drawCenteredString("§lnoammaddons", titleX, titleY - 1f, ac.withAlpha(((60 + 50 * pulse) * fade).toInt()), titleScale + 0.25f, false)
-        context.drawCenteredString("§lnoammaddons", titleX, titleY, rgba((250 * fade).toInt(), 240, 242, 246), titleScale)
+        // Soft accent bloom behind the wordmark, then the animated wordmark itself.
+        BrandTitle.drawCentered(context, titleX, titleY - 1f, titleScale + 0.25f, (60 + 50 * pulse) / 255f * fade, shadow = false)
+        BrandTitle.drawCentered(context, titleX, titleY, titleScale, fade)
 
-        val subA = ((1f - m) * fade * 160).toInt()
-        if (subA > 4) {
-            // colored credit line: "modified by <accent>3ppopka and <claude-orange>Claude Fable 5"
-            val subBase = rgba(subA, 120, 125, 132)
-            val subName1 = rgba(subA, ac.red, ac.green, ac.blue) // your own theme accent color
-            val subName2 = rgba(subA, 218, 119, 86)              // warm terracotta, Claude's brand tone
-            val prefix = "modified by "
-            val name1 = "3ppopka"
-            val mid = " and "
-            val name2 = "Claude Fable 5"
-            var sx = cx - (prefix.width() + name1.width() + mid.width() + name2.width()) / 2f
-            context.drawString(prefix, sx, cy + 15f, subBase, 1f, false)
-            sx += prefix.width()
-            context.drawString(name1, sx, cy + 15f, subName1, 1f, false)
-            sx += name1.width()
-            context.drawString(mid, sx, cy + 15f, subBase, 1f, false)
-            sx += mid.width()
-            context.drawString(name2, sx, cy + 15f, subName2, 1f, false)
-        }
+        val subA = (1f - m) * fade * 0.63f
+        BrandTitle.drawCredits(context, cx, cy + 15f, subA)
 
         // categories: orbit (idle) -> left sidebar (focus), staggered fly-in
         val cats = CategoryType.entries.toList()

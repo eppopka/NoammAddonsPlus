@@ -1,5 +1,7 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
+//#if CHEAT
+
 import com.github.noamm9.event.impl.ChatMessageEvent
 import com.github.noamm9.event.impl.ContainerFullyOpenedEvent
 import com.github.noamm9.event.impl.MainThreadPacketReceivedEvent
@@ -206,3 +208,4 @@ object AutoRag: Feature(
         }
     }
 }
+//#endif

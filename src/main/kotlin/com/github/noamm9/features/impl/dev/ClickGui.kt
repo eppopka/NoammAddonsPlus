@@ -34,6 +34,26 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
     val panelSorting by DropdownSetting("Sorting", 1, listOf("A-Z Sorting", "Width Sorting", "No Sorting"))
         .withDescription("The order of the features in the panels.")
 
+    val titleBaseColor by ColorSetting("Title Base Color", Color(150, 154, 162), false)
+        .section("Title")
+        .withDescription("The dim color the 'noammaddons' wordmark sits at between shimmer passes.")
+
+    val titlePeakColor by ColorSetting("Title Peak Color", Color.WHITE, false)
+        .withDescription("The bright color the shimmer highlight reaches.")
+
+    val titleSpeed by SliderSetting("Title Speed", 0.35f, 0f, 2f, 0.05f)
+        .withDescription("How fast the white shimmer travels across the letters. 0 freezes it.")
+
+    val titlePlus by ToggleSetting("Chroma Plus", true)
+        .withDescription("Appends a rainbow '+' to the wordmark.")
+
+    val chromaSpeed by SliderSetting("Chroma Speed", 0.25f, 0.05f, 2f, 0.05f)
+        .withDescription("Hue cycling speed of the '+'.")
+        .showIf { titlePlus.value }
+
+    val titleBold by ToggleSetting("Title Bold", true)
+        .withDescription("Draws the wordmark in bold.")
+
     val editGuiButton by ButtonSetting("Open HUD Editor") {
         ClickGuis.closeOpen()
         GuiUtils.setScreen(HudEditorScreen())
@@ -47,6 +67,12 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
         accentColor.reset()
         theme.reset()
         bgOpacity.reset()
+        titleBaseColor.reset()
+        titlePeakColor.reset()
+        titleSpeed.reset()
+        titlePlus.reset()
+        chromaSpeed.reset()
+        titleBold.reset()
     }.withDescription("Reverts settings back to their original values.")
 
     /** The accent color actually used by the menu, based on the selected theme. */

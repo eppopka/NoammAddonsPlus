@@ -54,13 +54,6 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
     val titleBold by ToggleSetting("Title Bold", true)
         .withDescription("Draws the wordmark in bold.")
 
-    val titleBackdrop by ToggleSetting("Title Backdrop", true)
-        .withDescription("Darkens the area behind the title, so it stays readable over the animated background.")
-
-    val titleBackdropOpacity by SliderSetting("Backdrop Opacity", 0.85f, 0f, 1f, 0.05f)
-        .withDescription("How strong the plate behind the title is.")
-        .showIf { titleBackdrop.value }
-
     val editGuiButton by ButtonSetting("Open HUD Editor") {
         ClickGuis.closeOpen()
         GuiUtils.setScreen(HudEditorScreen())
@@ -80,8 +73,6 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
         titlePlus.reset()
         chromaSpeed.reset()
         titleBold.reset()
-        titleBackdrop.reset()
-        titleBackdropOpacity.reset()
     }.withDescription("Reverts settings back to their original values.")
 
     /** The accent color actually used by the menu, based on the selected theme. */

@@ -403,6 +403,32 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
             rgba((250 * bgA).toInt(), 3 + (ac.red * 0.03f).toInt(), 4 + (ac.green * 0.03f).toInt(), 6 + (ac.blue * 0.03f).toInt()).rgb
         )
 
+        // title placement, computed up front: everything decorative below checks it
+        // and refuses to draw inside, so the wordmark never has anything behind it.
+        val titleX = lerpF(cx, gridX0 + (w - gridX0 - 24f) / 2f, m) - parX * lerpF(8f, 3f, m)
+        val titleY = lerpF(cy - 10f, 34f, m) + (1f - easeOutCubic(openLin)) * 14f
+        val titleScale = lerpF(2f, 1.3f, m) * (0.85f + 0.15f * easeOutBack(openLin))
+
+        val titleW = BrandTitle.totalWidth(titleScale)
+        val titleH = BrandTitle.totalHeight(titleScale)
+        val creditsVisible = (1f - m) * fade > 0.02f
+
+        /** Keep-out area: the wordmark, plus the credit line while it is on screen. */
+        val clearZone = Box(
+            titleX - titleW / 2f - 8f,
+            titleY - 6f,
+            titleW + 16f,
+            titleH + 12f
+        )
+        val creditsZone = if (! creditsVisible) null else Box(
+            cx - BrandTitle.creditsWidth() / 2f - 8f,
+            cy + 15f - 3f,
+            BrandTitle.creditsWidth() + 16f,
+            15f
+        )
+
+        fun isClear(x: Float, y: Float) = ! clearZone.hit(x, y) && creditsZone?.hit(x, y) != true
+
         // living dust: drifts, wraps around edges, scatters away from cursor
         if (dust.isEmpty()) repeat(70) {
             dust += Dust(
@@ -445,11 +471,15 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
                 if (la <= 3) continue
                 for (s in 1 .. 4) {
                     val pr = s / 5f
-                    context.drawRect(dustX(a) + dx * pr - 0.5f, dustY(a) + dy * pr - 0.5f, 1f, 1f, ac.withAlpha(la))
+                    val lx = dustX(a) + dx * pr - 0.5f
+                    val ly = dustY(a) + dy * pr - 0.5f
+                    if (! isClear(lx, ly)) continue
+                    context.drawRect(lx, ly, 1f, 1f, ac.withAlpha(la))
                 }
             }
         }
         dust.forEach { d ->
+            if (! isClear(dustX(d), dustY(d))) return@forEach
             val tw = (sin(t * 1.3 + d.phase) * 0.5 + 0.5).toFloat()
             context.drawRect(dustX(d), dustY(d), d.size, d.size, ac.withAlpha(((26 + 74 * tw) * fade).toInt()))
         }
@@ -459,23 +489,14 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
         if (dotAlpha > 4) {
             for (i in 0 until 14) {
                 val a = Math.toRadians(t * 24 + i * (360.0 / 14))
-                context.drawRect(
-                    cx - parX * 10f + cos(a).toFloat() * 132f * dialZoom,
-                    cy - parY * 8f + sin(a).toFloat() * 84f * dialZoom,
-                    2f, 2f, ac.withAlpha(dotAlpha)
-                )
+                val dx = cx - parX * 10f + cos(a).toFloat() * 132f * dialZoom
+                val dy = cy - parY * 8f + sin(a).toFloat() * 84f * dialZoom
+                if (! isClear(dx, dy)) continue
+                context.drawRect(dx, dy, 2f, 2f, ac.withAlpha(dotAlpha))
             }
         }
 
         // title: center (idle) -> docked top (focus), pops in with the open anim
-        val titleX = lerpF(cx, gridX0 + (w - gridX0 - 24f) / 2f, m) - parX * lerpF(8f, 3f, m)
-        val titleY = lerpF(cy - 10f, 34f, m) + (1f - easeOutCubic(openLin)) * 14f
-        val titleScale = lerpF(2f, 1.3f, m) * (0.85f + 0.15f * easeOutBack(openLin))
-        val pulse = (sin(t * 1.5) * 0.5 + 0.5).toFloat()
-        // Plate first, then the accent bloom, then the wordmark itself - otherwise
-        // the plate would cover the bloom.
-        if (ClickGui.titleBackdrop.value) BrandTitle.drawBackdropCentered(context, titleX, titleY, titleScale, fade)
-        BrandTitle.drawCentered(context, titleX, titleY - 1f, titleScale + 0.25f, (60 + 50 * pulse) / 255f * fade, shadow = false)
         BrandTitle.drawCentered(context, titleX, titleY, titleScale, fade)
 
         val subA = (1f - m) * fade * 0.63f
@@ -514,7 +535,10 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
                 for (sIdx in 0 .. steps) {
                     if (sIdx % 2 == 0) continue
                     val pr = sIdx / steps.toFloat()
-                    context.drawRect(lerpF(cx, x, pr) - 1f, lerpF(cy, y, pr) - 1f, 2f, 2f, ac.withAlpha(lineA))
+                    val lx = lerpF(cx, x, pr) - 1f
+                    val ly = lerpF(cy, y, pr) - 1f
+                    if (! isClear(lx, ly)) continue
+                    context.drawRect(lx, ly, 2f, 2f, ac.withAlpha(lineA))
                 }
             }
 
@@ -626,6 +650,7 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
                 val rx = wave.x + cos(ang).toFloat() * r
                 val ry = wave.y + sin(ang).toFloat() * r
                 if (rx < 0f || rx > w || ry < 0f || ry > h) continue
+                if (! isClear(rx, ry)) continue
                 context.drawRect(rx - 1f, ry - 1f, 2f, 2f, col.withAlpha(wa))
             }
         }

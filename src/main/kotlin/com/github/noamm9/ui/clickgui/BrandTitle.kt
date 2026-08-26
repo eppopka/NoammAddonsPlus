@@ -2,7 +2,6 @@ package com.github.noamm9.ui.clickgui
 
 import com.github.noamm9.features.impl.dev.ClickGui
 import com.github.noamm9.utils.ColorUtils.withAlpha
-import com.github.noamm9.utils.render.Render2D.drawRect
 import com.github.noamm9.utils.render.Render2D.drawString
 import com.github.noamm9.utils.render.RenderHelper.width
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -25,6 +24,12 @@ object BrandTitle {
     private const val WORD = "noammaddons"
     private const val PLUS = "+"
 
+    private const val CREDITS_PREFIX = "modified by "
+    private const val CREDITS_FIRST = "3ppopka"
+    private const val CREDITS_MID = " and "
+    private const val CREDITS_SECOND = "Claude"
+    private const val CREDITS = CREDITS_PREFIX + CREDITS_FIRST + CREDITS_MID + CREDITS_SECOND
+
     /** How far apart, in letters, the shimmer peaks sit. */
     private const val WAVE_WIDTH = 4.5f
 
@@ -32,9 +37,7 @@ object BrandTitle {
      * Draws the wordmark centred on [centerX].
      *
      * @param alpha overall opacity, so callers can fade it in with their own animations.
-     * @param shadow drop shadow; the glow layer in the Command Deck passes false.
-     * @param backdrop darkens whatever sits behind the letters. The Command Deck
-     *   draws the wordmark twice (bloom + text) and only the bloom pass wants it.
+     * @param shadow drop shadow.
      */
     fun drawCentered(
         ctx: GuiGraphicsExtractor,
@@ -42,9 +45,8 @@ object BrandTitle {
         y: Float,
         scale: Float = 1f,
         alpha: Float = 1f,
-        shadow: Boolean = true,
-        backdrop: Boolean = false
-    ) = draw(ctx, centerX - totalWidth(scale) / 2f, y, scale, alpha, shadow, backdrop)
+        shadow: Boolean = true
+    ) = draw(ctx, centerX - totalWidth(scale) / 2f, y, scale, alpha, shadow)
 
     /** Draws the wordmark with its left edge at [x]. Returns the width it took. */
     fun draw(
@@ -53,14 +55,11 @@ object BrandTitle {
         y: Float,
         scale: Float = 1f,
         alpha: Float = 1f,
-        shadow: Boolean = true,
-        backdrop: Boolean = false
+        shadow: Boolean = true
     ): Float {
         val bold = ClickGui.titleBold.value
         val time = System.currentTimeMillis() / 1000.0
         val full = if (ClickGui.titlePlus.value) WORD + PLUS else WORD
-
-        if (backdrop && ClickGui.titleBackdrop.value) drawBackdrop(ctx, x, y, scale, alpha)
 
         // Letters are drawn one by one: a single string can only carry one colour,
         // and the whole point here is a per-letter gradient.
@@ -89,38 +88,11 @@ object BrandTitle {
         return measure(text, ClickGui.titleBold.value) * scale
     }
 
-    /**
-     * Soft dark plate behind the letters, so the wordmark stays readable over the
-     * drifting dust and the category buttons. Three nested rectangles fake a
-     * feathered edge without needing a texture.
-     *
-     * Public so callers that draw the wordmark in several passes (the Command Deck
-     * draws a bloom layer first) can put the plate underneath all of them.
-     */
-    fun drawBackdropCentered(ctx: GuiGraphicsExtractor, centerX: Float, y: Float, scale: Float = 1f, alpha: Float = 1f) =
-        drawBackdrop(ctx, centerX - totalWidth(scale) / 2f, y, scale, alpha)
+    /** Height the wordmark occupies, used by callers to keep the area behind it clear. */
+    fun totalHeight(scale: Float = 1f) = 9f * scale
 
-    private fun drawBackdrop(ctx: GuiGraphicsExtractor, x: Float, y: Float, scale: Float, alpha: Float) {
-        val w = totalWidth(scale)
-        val h = 9f * scale
-        val strength = ClickGui.titleBackdropOpacity.value * alpha
-        if (strength <= 0.01f) return
-
-        val padX = 6f * scale
-        val padY = 3f * scale
-
-        for (step in 3 downTo 1) {
-            val grow = step / 3f
-            val a = (strength * 150f * (1f - grow * 0.55f)).toInt().coerceIn(0, 255)
-            ctx.drawRect(
-                x - padX * grow,
-                y - padY * grow,
-                w + padX * 2f * grow,
-                h + padY * 2f * grow,
-                Color(4, 5, 8, a)
-            )
-        }
-    }
+    /** Width of the credit line, used for the same reason as [totalWidth]. */
+    fun creditsWidth() = CREDITS.width().toFloat()
 
     /**
      * Position of this letter inside the travelling highlight, as a 0..1 weight.
@@ -181,28 +153,13 @@ object BrandTitle {
         val nameA = Color(accent.red, accent.green, accent.blue, a)
         val nameB = Color(218, 119, 86, a) // warm terracotta, Claude's brand tone
 
-        val prefix = "modified by "
-        val first = "3ppopka"
-        val mid = " and "
-        val second = "Claude"
-        val full = prefix + first + mid + second
-
-        if (ClickGui.titleBackdrop.value) {
-            val strength = ClickGui.titleBackdropOpacity.value * alpha
-            val plateA = (strength * 130f).toInt().coerceIn(0, 255)
-            if (plateA > 2) {
-                val w = full.width().toFloat()
-                ctx.drawRect(centerX - w / 2f - 4f, y - 2f, w + 8f, 12f, Color(4, 5, 8, plateA))
-            }
-        }
-
         // Segments are positioned by measuring the prefix of the whole line, for
         // the same rounding reason as the wordmark above.
-        val left = centerX - full.width() / 2f
-        drawSegment(ctx, prefix, left, y, base)
-        drawSegment(ctx, first, left + prefix.width(), y, nameA)
-        drawSegment(ctx, mid, left + (prefix + first).width(), y, base)
-        drawSegment(ctx, second, left + (prefix + first + mid).width(), y, nameB)
+        val left = centerX - CREDITS.width() / 2f
+        drawSegment(ctx, CREDITS_PREFIX, left, y, base)
+        drawSegment(ctx, CREDITS_FIRST, left + CREDITS_PREFIX.width(), y, nameA)
+        drawSegment(ctx, CREDITS_MID, left + (CREDITS_PREFIX + CREDITS_FIRST).width(), y, base)
+        drawSegment(ctx, CREDITS_SECOND, left + (CREDITS_PREFIX + CREDITS_FIRST + CREDITS_MID).width(), y, nameB)
     }
 
     private fun drawSegment(ctx: GuiGraphicsExtractor, text: String, x: Float, y: Float, color: Color) {

@@ -95,7 +95,7 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")), ClickGuis.ConfigScr
      */
     private fun GuiGraphicsExtractor.drawBrand() {
         val centerX = Resolution.width / 2f
-        BrandTitle.drawCentered(this, centerX, 6f, scale = 1.6f, backdrop = true)
+        BrandTitle.drawCentered(this, centerX, 6f, scale = 1.6f)
         BrandTitle.drawCredits(this, centerX, 24f, 0.63f)
     }
 

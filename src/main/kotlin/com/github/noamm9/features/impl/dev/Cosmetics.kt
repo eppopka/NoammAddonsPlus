@@ -36,28 +36,49 @@ object Cosmetics: Feature(toggled = true) {
     private val profileNames = ConcurrentHashMap<UUID, String>()
     private var lastReload = System.currentTimeMillis()
 
+    /**
+     * Cosmetics are pulled from every source in this list and merged, so the fork
+     * can hand out its own free custom names next to the upstream ones. Later
+     * sources win on conflicting UUIDs.
+     */
+    private val sources = listOf(
+        "https://api.noamm.org/cosmeticPeople.json",
+        "https://raw.githubusercontent.com/MIPOHBOPOHIH/noam/refs/heads/main/badge.json"
+    )
+
     override fun init() {
         scope.launch(Dispatchers.IO) {
             lastReload = System.currentTimeMillis()
             NoammAddons.logger.info("fetching cosmeticPeople")
-            WebUtils.getAs<Map<String, CosmeticData>>("https://api.noamm.org/cosmeticPeople.json").onSuccess { data ->
-                cosmeticPeople = data.mapKeys { UUID.fromString(it.key) }
-                coroutineScope {
-                    val customNames = HashMap<String, String>()
-                    val jobs = cosmeticPeople.filter { it.value.hasCustomName }.map { (uuid, cosmetic) ->
-                        async {
-                            val resolvedName = profileNames[uuid] ?: ProfileUtils.getNameByUUID(uuid).map { it.name }.getOrNull() ?: return@async
-                            profileNames[uuid] = resolvedName
-                            customNames[resolvedName] = cosmetic.name
-                        }
-                    }
 
-                    jobs.awaitAll()
-                    TextReplacer.init(customNames)
+            val merged = LinkedHashMap<String, CosmeticData>()
+            var anyLoaded = false
+
+            for (source in sources) {
+                WebUtils.getAs<Map<String, CosmeticData>>(source).onSuccess { data ->
+                    merged.putAll(data)
+                    anyLoaded = true
+                }.onFailure { cause ->
+                    NoammAddons.logger.error("Failed to load cosmetic people from $source", cause)
+                    ChatUtils.modMessage("&cFailed to load cosmetics from $source: ${cause.message}")
                 }
-            }.onFailure { cause ->
-                NoammAddons.logger.error("Failed to load cosmetic people", cause)
-                ChatUtils.modMessage("&cFailed to load cosmetic people: ${cause.message}")
+            }
+
+            if (! anyLoaded) return@launch
+
+            cosmeticPeople = merged.mapKeys { UUID.fromString(it.key) }
+            coroutineScope {
+                val customNames = ConcurrentHashMap<String, String>()
+                val jobs = cosmeticPeople.filter { it.value.hasCustomName }.map { (uuid, cosmetic) ->
+                    async {
+                        val resolvedName = profileNames[uuid] ?: ProfileUtils.getNameByUUID(uuid).map { it.name }.getOrNull() ?: return@async
+                        profileNames[uuid] = resolvedName
+                        customNames[resolvedName] = cosmetic.name
+                    }
+                }
+
+                jobs.awaitAll()
+                TextReplacer.init(customNames)
             }
         }
     }

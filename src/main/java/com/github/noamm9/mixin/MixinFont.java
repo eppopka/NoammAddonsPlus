@@ -4,7 +4,6 @@ import com.github.noamm9.NoammAddons;
 
 import com.github.noamm9.features.impl.dev.Cosmetics;
 import com.github.noamm9.features.impl.dev.text.TextReplacer;
-import com.github.noamm9.features.impl.eppopkaextras.EppopkaCosmetics;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
@@ -16,16 +15,9 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(Font.class)
 public class MixinFont {
-    /**
-     * Text replacement is shared: upstream cosmetics use it for paid custom names,
-     * the fork's own {@link EppopkaCosmetics} for its badge and free names. Either
-     * one being active is enough to run the replacer.
-     */
     @Unique
     private static boolean noammaddons$shouldReplace() {
-        if (!NoammAddons.isLoaded) return false;
-        if (Cosmetics.INSTANCE.enabled && Cosmetics.INSTANCE.getCustomNames().getValue()) return true;
-        return EppopkaCosmetics.INSTANCE.enabled;
+        return NoammAddons.isLoaded && Cosmetics.INSTANCE.enabled && Cosmetics.INSTANCE.getCustomNames().getValue();
     }
 
     @ModifyVariable(method = "prepareText(Ljava/lang/String;FFIZI)Lnet/minecraft/client/gui/Font$PreparedText;", at = @At("HEAD"), argsOnly = true)

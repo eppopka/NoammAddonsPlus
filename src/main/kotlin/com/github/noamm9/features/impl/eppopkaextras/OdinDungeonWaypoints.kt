@@ -1,11 +1,13 @@
 package com.github.noamm9.features.impl.eppopkaextras
 
+import com.github.noamm9.commands.CommandBuilder
 import com.github.noamm9.config.PogObject
 import com.github.noamm9.config.types.ButtonSetting
 import com.github.noamm9.config.types.ColorSetting
 import com.github.noamm9.config.types.DropdownSetting
 import com.github.noamm9.config.types.KeybindSetting
 import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.TextInputSetting
 import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.DungeonEvent
 import com.github.noamm9.event.impl.KeyboardEvent
@@ -13,6 +15,8 @@ import com.github.noamm9.event.impl.MouseClickEvent
 import com.github.noamm9.event.impl.RenderWorldEvent
 import com.github.noamm9.event.impl.WorldChangeEvent
 import com.github.noamm9.features.Feature
+import com.github.noamm9.features.impl.eppopkaextras.waypoints.OdinWaypointCodec
+import com.github.noamm9.init.types.ICommandProvider
 import com.github.noamm9.utils.ChatUtils
 import com.github.noamm9.utils.ColorUtils.withAlpha
 import com.github.noamm9.utils.MathUtils.add
@@ -24,7 +28,9 @@ import com.github.noamm9.utils.render.Render2D.drawCenteredString
 import com.github.noamm9.utils.render.Render2D.drawString
 import com.github.noamm9.utils.render.RenderHelper.width
 import com.github.noamm9.utils.render.world.Render3D.renderBoxBounds
+import com.github.noamm9.utils.render.world.Render3D.renderLine
 import com.github.noamm9.utils.render.world.Render3D.renderString
+import com.mojang.brigadier.arguments.StringArgumentType
 import gg.essential.universal.UKeyboard
 import gg.essential.universal.UMinecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -43,13 +49,16 @@ import java.util.concurrent.*
  * in every rotation of that room. Secret waypoints disappear once the secret is
  * collected and come back when the room is re-entered.
  *
+ * Route packs are exchanged through the clipboard in Odin's own format, so
+ * anything shared for Odin can be imported here with `/odwp import`.
+ *
  * The mod already ships its own `DungeonWaypoints` (with `/ndw`); this one is a
  * separate, self-contained feature so both can coexist.
  */
 object OdinDungeonWaypoints: Feature(
-    description = "Odin: custom waypoints for dungeon rooms. Right click a block with edit mode on to place one.",
+    description = "Odin: custom waypoints for dungeon rooms. Right click a block with edit mode on to place one, /odwp import to load a route.",
     name = "Odin: Dungeon Waypoints"
-) {
+), ICommandProvider {
     private val editKeybind by KeybindSetting("Toggle Edit Mode", UKeyboard.KEY_NONE)
         .section("Editing")
         .withDescription("Turns edit mode on and off. Works even outside the menu.")
@@ -66,12 +75,38 @@ object OdinDungeonWaypoints: Feature(
     private val globalPhase by ToggleSetting("Global Through Walls", false)
         .withDescription("Forces every waypoint to render through walls, ignoring its own setting.")
 
-    private val nextType by DropdownSetting("Waypoint Type", 1, TYPE_NAMES)
+    private val addLines by ToggleSetting("Add Lines", false)
+        .section("Route Lines")
+        .withDescription("Connects waypoints whose titles are numbers, in numeric order, so a numbered route draws itself as a path.")
+
+    private val lineColor by ColorSetting("Line Color", Color(255, 255, 255, 200), true)
+        .withDescription("Colour of the route line.")
+        .showIf { addLines.value }
+
+    private val lineWidth by SliderSetting("Line Width", 2f, 1f, 6f, 0.5f)
+        .showIf { addLines.value }
+
+    private val lineRainbow by ToggleSetting("Rainbow Line", false)
+        .withDescription("Cycles the line through the hue range instead of using a fixed colour.")
+        .showIf { addLines.value }
+
+    private val linePhase by ToggleSetting("Line Through Walls", true)
+        .withDescription("Draws the route line through blocks.")
+        .showIf { addLines.value }
+
+    private val lineSkipCollected by ToggleSetting("Skip Collected", true)
+        .withDescription("Leaves out waypoints whose secret is already taken, so the line always points at what is left.")
+        .showIf { addLines.value }
+
+    private val nextType by DropdownSetting("Waypoint Type", 1, OdinWaypointCodec.TYPE_NAMES)
         .section("Next Waypoint")
         .withDescription("Secret waypoints hide themselves once you collect the secret; the others always stay.")
 
     private val nextColor by ColorSetting("Color", Color(85, 255, 85), true)
         .withDescription("Colour of the next waypoint you place.")
+
+    private val nextTitle by TextInputSetting("Title", "")
+        .withDescription("Text drawn above the next waypoint. Use plain numbers (1, 2, 3...) to build a route for Add Lines.")
 
     private val nextFilled by ToggleSetting("Filled", false)
         .withDescription("Fill the box instead of only drawing its outline.")
@@ -85,6 +120,13 @@ object OdinDungeonWaypoints: Feature(
     private val sizeX by SliderSetting("Size X", 1.0f, 0.1f, 5f, 0.05f).showIf { ! useBlockSize.value }
     private val sizeY by SliderSetting("Size Y", 1.0f, 0.1f, 5f, 0.05f).showIf { ! useBlockSize.value }
     private val sizeZ by SliderSetting("Size Z", 1.0f, 0.1f, 5f, 0.05f).showIf { ! useBlockSize.value }
+
+    private val importButton by ButtonSetting("Import From Clipboard") { importFromClipboard() }
+        .section("Sharing")
+        .withDescription("Loads a waypoint route copied from Odin (or from this mod) into the current profile.")
+
+    private val exportButton by ButtonSetting("Export To Clipboard") { exportToClipboard() }
+        .withDescription("Copies every saved waypoint to the clipboard, in Odin's format.")
 
     private val resetRoom by ButtonSetting("Reset Current Room") {
         val room = roomKey() ?: return@ButtonSetting ChatUtils.modMessage("&cYou must be in a dungeon room!")
@@ -100,7 +142,13 @@ object OdinDungeonWaypoints: Feature(
         ChatUtils.modMessage("&aCleared every saved waypoint.")
     }.withDescription("Deletes every saved waypoint in every room.")
 
-    /** Room-local waypoint as it is written to disk. */
+    /**
+     * Room-local waypoint as it is written to disk.
+     *
+     * [box] holds the offsets of the rendered box relative to the block, matching
+     * Odin's own `aabb` field so imported packs keep their exact shapes. It stays
+     * null for waypoints that simply use the block they sit on.
+     */
     data class Waypoint(
         val pos: BlockPos,
         val color: Color,
@@ -108,23 +156,35 @@ object OdinDungeonWaypoints: Feature(
         val depth: Boolean,
         val type: Int,
         val title: String? = null,
-        val sizeX: Float = 1f,
-        val sizeY: Float = 1f,
-        val sizeZ: Float = 1f
-    )
+        val box: BoxData? = null
+    ) {
+        data class BoxData(
+            val minX: Double = 0.0,
+            val minY: Double = 0.0,
+            val minZ: Double = 0.0,
+            val maxX: Double = 1.0,
+            val maxY: Double = 1.0,
+            val maxZ: Double = 1.0
+        )
+    }
 
     /** A waypoint resolved into world coordinates for the room we are in. */
-    private class Active(val worldPos: BlockPos, val relPos: BlockPos, val data: Waypoint) {
+    private class Active(val worldPos: BlockPos, val data: Waypoint) {
         var collected = false
 
-        /** Box centred on the block, grown to the configured size. */
-        val box: AABB = AABB(worldPos).let { base ->
-            base.inflate(
-                (data.sizeX - 1.0) / 2.0,
-                (data.sizeY - 1.0) / 2.0,
-                (data.sizeZ - 1.0) / 2.0
-            )
-        }
+        val box: AABB = data.box?.let { b ->
+            AABB(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ).move(worldPos)
+        } ?: AABB(worldPos)
+
+        /** Middle of the box, where the route line connects. */
+        val center: Vec3 = Vec3(
+            (box.minX + box.maxX) / 2.0,
+            (box.minY + box.maxY) / 2.0,
+            (box.minZ + box.maxZ) / 2.0
+        )
+
+        /** Title parsed as a number, used to order the route line. */
+        val order: Int? = data.title?.trim()?.toIntOrNull()
     }
 
     private val storage = PogObject("odinDungeonWaypoints", mutableMapOf<String, MutableList<Waypoint>>())
@@ -182,13 +242,12 @@ object OdinDungeonWaypoints: Feature(
                 )
 
                 wp.data.title?.takeIf(String::isNotBlank)?.let { title ->
-                    val center = Vec3(wp.box.minX, wp.box.minY, wp.box.minZ)
-                        .add(x = (wp.box.maxX - wp.box.minX) / 2, z = (wp.box.maxZ - wp.box.minZ) / 2)
-                        .add(y = (wp.box.maxY - wp.box.minY) + 0.3)
-
-                    event.ctx.renderString(title, center, wp.data.color, titleScale.value, phase)
+                    val above = Vec3(wp.center.x, wp.box.maxY + 0.3, wp.center.z)
+                    event.ctx.renderString(title, above, wp.data.color, titleScale.value, phase)
                 }
             }
+
+            if (addLines.value) drawRouteLines(event.ctx)
 
             // Preview of the block you are aiming at while editing.
             if (! allowEdits.value) return@register
@@ -206,6 +265,129 @@ object OdinDungeonWaypoints: Feature(
         }
 
         register<WorldChangeEvent> { active.clear() }
+    }
+
+    override fun CommandBuilder.command() {
+        setName("odwp", "odinwaypoints")
+        description("Odin waypoint routes: import, export or clear")
+        runs { ChatUtils.modMessage("&bUsage: /odwp <import|export|clear|clearall>") }
+
+        literal("import") {
+            description("Imports a waypoint route from the clipboard")
+            runs { importFromClipboard() }
+        }
+
+        literal("export") {
+            description("Copies every saved waypoint to the clipboard")
+            runs { exportToClipboard() }
+        }
+
+        literal("clear") {
+            description("Deletes the waypoints of the current room")
+            runs {
+                val room = roomKey() ?: return@runs ChatUtils.modMessage("&cYou must be in a dungeon room!")
+                if (storage.get().remove(room) == null) return@runs ChatUtils.modMessage("&cNo waypoints in this room.")
+                storage.save()
+                active.clear()
+                ChatUtils.modMessage("&aCleared every waypoint in &e$room&a.")
+            }
+        }
+
+        literal("clearall") {
+            description("Deletes every saved waypoint")
+            runs {
+                storage.set(mutableMapOf())
+                active.clear()
+                ChatUtils.modMessage("&aCleared every saved waypoint.")
+            }
+        }
+
+        literal("title") {
+            description("Sets the title used for the next waypoint you place")
+            runs { ChatUtils.modMessage("&bCurrent title: &f${nextTitle.value.ifBlank { "(none)" }}") }
+
+            argument("text", StringArgumentType.greedyString()) {
+                runs { ctx ->
+                    nextTitle.value = StringArgumentType.getString(ctx, "text").takeUnless { it == "-" } ?: ""
+                    ChatUtils.modMessage("&aNext waypoint title: &f${nextTitle.value.ifBlank { "(none)" }}")
+                }
+            }
+        }
+    }
+
+    // —— clipboard sharing ——
+
+    private fun importFromClipboard() {
+        val clipboard = runCatching { mc.keyboardHandler.clipboard }.getOrNull()?.trim()
+        if (clipboard.isNullOrEmpty()) return ChatUtils.modMessage("&cThe clipboard is empty.")
+
+        val decoded = OdinWaypointCodec.decode(clipboard)
+            ?: return ChatUtils.modMessage("&cCould not read a waypoint route from the clipboard. &7Is the data valid?")
+
+        val merged = storage.get()
+        var rooms = 0
+        var added = 0
+
+        for ((room, waypoints) in decoded) {
+            val list = merged.getOrPut(room) { mutableListOf() }
+            rooms ++
+
+            for (wp in waypoints) {
+                // Re-importing the same route must not stack duplicates on one block.
+                list.removeIf { it.pos == wp.pos }
+                list.add(wp)
+                added ++
+            }
+        }
+
+        storage.save()
+        reload()
+        ChatUtils.modMessage("&aImported &e$added &awaypoints across &e$rooms &arooms.")
+    }
+
+    private fun exportToClipboard() {
+        val data = storage.get()
+        if (data.isEmpty()) return ChatUtils.modMessage("&cThere is nothing to export.")
+
+        val encoded = OdinWaypointCodec.encode(data)
+            ?: return ChatUtils.modMessage("&cFailed to encode the waypoints.")
+
+        mc.keyboardHandler.clipboard = encoded
+        ChatUtils.modMessage("&aCopied &e${data.values.sumOf { it.size }} &awaypoints to the clipboard.")
+    }
+
+    // —— route lines ——
+
+    /**
+     * Connects numbered waypoints in numeric order.
+     *
+     * Only titles that parse as plain integers take part, so text labels can live
+     * next to a numbered route without bending the path.
+     */
+    private fun drawRouteLines(ctx: com.github.noamm9.utils.render.world.RenderContext) {
+        val route = active.asSequence()
+            .filter { it.order != null }
+            .filter { ! (lineSkipCollected.value && it.collected) }
+            .sortedBy { it.order }
+            .toList()
+
+        if (route.size < 2) return
+
+        val phase = linePhase.value
+        val width = lineWidth.value
+
+        for (i in 0 until route.size - 1) {
+            val color = if (! lineRainbow.value) lineColor.value
+            else {
+                // Hue drifts along the path and with time, so the direction of travel
+                // is readable at a glance.
+                val hue = (((System.currentTimeMillis() % 4000L) / 4000f) + i / route.size.toFloat()) % 1f
+                val c = Color(Color.HSBtoRGB(hue, 0.8f, 1f))
+                Color(c.red, c.green, c.blue, lineColor.value.alpha)
+            }
+
+            ctx.renderLine(route[i].center, route[i + 1].center, color, width, phase)
+        }
     }
 
     private fun toggleEdits() {
@@ -236,7 +418,7 @@ object OdinDungeonWaypoints: Feature(
 
         for (wp in saved) {
             val world = ScanUtils.getRealCoord(wp.pos, corner, rotation)
-            active.add(Active(world, wp.pos, wp))
+            active.add(Active(world, wp))
         }
     }
 
@@ -263,15 +445,17 @@ object OdinDungeonWaypoints: Feature(
             filled = nextFilled.value,
             depth = nextDepth.value,
             type = nextType.value,
-            sizeX = (box.maxX - box.minX).toFloat(),
-            sizeY = (box.maxY - box.minY).toFloat(),
-            sizeZ = (box.maxZ - box.minZ).toFloat()
+            title = nextTitle.value.takeIf(String::isNotBlank),
+            box = Waypoint.BoxData(
+                box.minX - target.x, box.minY - target.y, box.minZ - target.z,
+                box.maxX - target.x, box.maxY - target.y, box.maxZ - target.z
+            )
         )
 
         list.add(waypoint)
         storage.save()
-        active.add(Active(target, relative, waypoint))
-        ChatUtils.modMessage("&aAdded ${TYPE_NAMES[nextType.value]} waypoint at ${target.toShortString()}.")
+        active.add(Active(target, waypoint))
+        ChatUtils.modMessage("&aAdded ${OdinWaypointCodec.TYPE_NAMES[nextType.value]} waypoint at ${target.toShortString()}.")
         return true
     }
 
@@ -311,7 +495,8 @@ object OdinDungeonWaypoints: Feature(
     }
 
     private fun describeNext() = buildString {
-        append("&fType: &d${TYPE_NAMES[nextType.value]}")
+        append("&fType: &d${OdinWaypointCodec.TYPE_NAMES[nextType.value]}")
+        nextTitle.value.takeIf(String::isNotBlank)?.let { append("&7, &fTitle: &a$it") }
         append("&7, ${if (nextFilled.value) "&2Filled" else "&3Outline"}")
         append("&7, ${if (nextDepth.value) "&2Depth Check" else "&cThrough Walls"}")
         append("&7, ")
@@ -322,13 +507,19 @@ object OdinDungeonWaypoints: Feature(
     }
 
     private fun describe(wp: Waypoint) = buildString {
-        append("&fType: &d${TYPE_NAMES.getOrElse(wp.type) { "None" }}")
+        append("&fType: &d${OdinWaypointCodec.TYPE_NAMES.getOrElse(wp.type) { "None" }}")
         wp.title?.takeIf(String::isNotBlank)?.let { append("&7, &fTitle: &a$it") }
         append("&7, ${if (wp.filled) "&2Filled" else "&3Outline"}")
         append("&7, ${if (wp.depth) "&2Depth Check" else "&cThrough Walls"}")
-        append("&7, &3Size: ${wp.sizeX.toFixed(2)}x${wp.sizeY.toFixed(2)}x${wp.sizeZ.toFixed(2)}")
+
+        val box = wp.box
+        if (box != null) {
+            val sx = (box.maxX - box.minX).toFloat()
+            val sy = (box.maxY - box.minY).toFloat()
+            val sz = (box.maxZ - box.minZ).toFloat()
+            append("&7, &3Size: ${sx.toFixed(2)}x${sy.toFixed(2)}x${sz.toFixed(2)}")
+        }
     }
 }
 
 private const val TYPE_SECRET = 2
-private val TYPE_NAMES = listOf("None", "Normal", "Secret", "Etherwarp")

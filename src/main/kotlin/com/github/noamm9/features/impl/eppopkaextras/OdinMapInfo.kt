@@ -231,7 +231,9 @@ object OdinMapInfo: Feature(
         val mimic = if (example || ScoreCalculation.mimicKilled) "&a" else "&c"
         val prince = if (example || ScoreCalculation.princeKilled) "&a" else "&c"
         val bat = if (example || ScoreCalculation.batKilled) "&a" else "&c"
-        return "$mimic\uD83D\uDCE6 &8| $prince\uD83E\uDD34 &8| $bat\uD83E\uDD87"
+        // Odin uses emoji here, but Minecraft's font has no glyphs for them and they
+        // come out as empty boxes. Short ASCII labels instead.
+        return "${mimic}Mim &8| ${prince}Pri &8| ${bat}Bat"
     }
 
     // —— drawing ——

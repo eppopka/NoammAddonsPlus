@@ -11,7 +11,6 @@ import com.github.noamm9.utils.ChatUtils
 import com.github.noamm9.utils.NumbersUtils.toFixed
 import com.github.noamm9.utils.items.ItemUtils.skyblockId
 import com.github.noamm9.utils.location.LocationUtils
-import com.github.noamm9.utils.render.ItemRenderer
 import com.github.noamm9.utils.render.Render2D.drawRect
 import com.github.noamm9.utils.render.Render2D.drawString
 import com.github.noamm9.utils.render.RenderHelper.width
@@ -166,7 +165,10 @@ object OdinInvincibilityTimer: Feature(
 
         visible.forEachIndexed { index, type ->
             val y = index * 14f
-            ItemRenderer.drawBatchedItemStack(ctx, type.itemStack, 0, (y - 1f).toInt())
+            // Vanilla's own item call, not the mod's batching helper: the batched
+            // renderer ignores the translation already sitting in the pose, so the
+            // icons stayed behind while the text moved with the HUD element.
+            ctx.item(type.itemStack, 0, (y - 1f).toInt())
 
             val equipped = when (type) {
                 InvincibilityType.BONZO -> equippedHead.equalsOneOf("BONZO_MASK", "STARRED_BONZO_MASK")
@@ -178,7 +180,9 @@ object OdinInvincibilityTimer: Feature(
             val text = when {
                 type.activeTime > 0 -> "${(type.activeTime / 20f).toFixed(1)}s"
                 type.currentCooldown > 0 -> "${(type.currentCooldown / 20f).toFixed(1)}s"
-                else -> "✔"
+                // Plain ASCII on purpose: Minecraft's font has no glyph for a check
+                // mark, so anything fancier renders as an empty box.
+                else -> "OK"
             }
             val color = when {
                 type.activeTime > 0 -> Color(255, 170, 0)      // gold: invincible right now
@@ -190,7 +194,6 @@ object OdinInvincibilityTimer: Feature(
             textWidth = maxOf(textWidth, text.width().toFloat())
         }
 
-        ItemRenderer.endItemRendererBatch(ctx)
         return (textWidth + 20f) to (visible.size * 14f)
     }
 }

@@ -622,7 +622,7 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
                     context.drawString(tag, px + cardW - tag.width() * 0.8f - 9f, py + cardH / 2f - 3f, rgba((a255 * 0.5f).toInt(), 130, 138, 148), 0.8f, false)
                 }
                 else if (feature.configSettings.isNotEmpty()) {
-                    context.drawString("›", px + cardW - 11f, py + cardH / 2f - 4f, rgba((a255 * 0.7f).toInt(), 150, 158, 168))
+                    context.drawString(">", px + cardW - 11f, py + cardH / 2f - 4f, rgba((a255 * 0.7f).toInt(), 150, 158, 168))
                 }
 
                 if (hover) TooltipManager.hover(feature.description, mX, mY)

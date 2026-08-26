@@ -150,7 +150,7 @@ class DungeonWaypointScreen(
         }
         graphics.drawBorder(x, y, SWATCH_SIZE, SWATCH_SIZE, border, if (selected) 2f else 1f)
 
-        if (selected) graphics.drawCenteredString("§f✓", x + SWATCH_SIZE / 2, y + (SWATCH_SIZE - 8) / 2)
+        if (selected) graphics.drawCenteredString("§fx", x + SWATCH_SIZE / 2, y + (SWATCH_SIZE - 8) / 2)
     }
 
     private fun drawActionButton(graphics: GuiGraphicsExtractor, button: ActionButton, x: Float, y: Float, mx: Float, my: Float, enabled: Boolean = true) {

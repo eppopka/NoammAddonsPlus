@@ -52,10 +52,11 @@ object OdinInvincibilityTimer: Feature(
         .section("Colors")
         .withDescription("Marker drawn next to the mask you are currently wearing.")
 
-    private val alertSound = createSoundSettings("Proc Sound", SoundEvents.NOTE_BLOCK_PLING.value()) { invincibilityAlert.value }
-    private val invincibilityAlert by ToggleSetting("Proc Sound", true)
+    private val invincibilityAlert by ToggleSetting("Proc Alert", true)
         .section("Alerts")
         .withDescription("Plays a sound the moment one of the items procs.")
+
+    private val alertSound = createSoundSettings("Proc Sound", SoundEvents.NOTE_BLOCK_PLING.value()) { invincibilityAlert.value }
 
     private val invincibilityAnnounce by ToggleSetting("Announce In Party", false)
         .withDescription("Sends a party chat message when an item procs, with how many are now on cooldown.")

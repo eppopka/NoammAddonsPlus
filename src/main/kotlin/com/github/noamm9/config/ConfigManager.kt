@@ -61,7 +61,14 @@ object ConfigManager {
             val feature = FeatureManager.getFeatureByName(featureElement.get("name")?.asString ?: return@forEach) ?: return@forEach
             if (featureElement.get("enabled")?.asBoolean != feature.enabled) feature.toggle()
             featureElement.getAsJsonObject("configSettings").entrySet().forEach { (name, value) ->
-                (feature.getSettingByName(name) as? Savable)?.read(value)
+                val setting = feature.getSettingByName(name) as? Savable ?: return@forEach
+
+                // One unreadable value must not stop the game from starting: a stale
+                // config written by an older build can easily hold the wrong type for
+                // a setting. Keep the default for it and carry on.
+                runCatching { setting.read(value) }.onFailure { cause ->
+                    NoammAddons.logger.warn("[ConfigManager] could not read '${feature.name}/$name' ($value), keeping the default", cause)
+                }
             }
         }
 

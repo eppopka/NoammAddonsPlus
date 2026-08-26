@@ -8,6 +8,7 @@ import com.github.noamm9.features.impl.dev.cosmetics.CosmeticData
 import com.github.noamm9.features.impl.dev.text.TextReplacer
 import com.github.noamm9.ui.notification.NotificationManager
 import com.github.noamm9.utils.ChatUtils
+import com.github.noamm9.utils.JsonUtils
 import com.github.noamm9.utils.MathUtils.vec
 import com.github.noamm9.utils.NumbersUtils
 import com.github.noamm9.utils.network.ProfileUtils
@@ -55,12 +56,9 @@ object Cosmetics: Feature(toggled = true) {
             var anyLoaded = false
 
             for (source in sources) {
-                WebUtils.getAs<Map<String, CosmeticData>>(source).onSuccess { data ->
-                    merged.putAll(data)
+                loadSource(source)?.let {
+                    merged.putAll(it)
                     anyLoaded = true
-                }.onFailure { cause ->
-                    NoammAddons.logger.error("Failed to load cosmetic people from $source", cause)
-                    ChatUtils.modMessage("&cFailed to load cosmetics from $source: ${cause.message}")
                 }
             }
 
@@ -80,6 +78,28 @@ object Cosmetics: Feature(toggled = true) {
                 jobs.awaitAll()
                 TextReplacer.init(customNames)
             }
+        }
+    }
+
+    /**
+     * Fetches one source as raw text and parses it manually.
+     *
+     * Ktor's typed `body()` picks a deserializer by the response Content-Type, and
+     * plain file hosts (raw.githubusercontent.com answers with `text/plain`) make
+     * it fail with "no transformation found". Reading the text ourselves keeps any
+     * host usable, whatever header it sends.
+     */
+    private suspend fun loadSource(url: String): Map<String, CosmeticData>? {
+        val body = WebUtils.getAs<String>(url).getOrElse { cause ->
+            NoammAddons.logger.error("Failed to load cosmetic people from $url", cause)
+            ChatUtils.modMessage("&cFailed to load cosmetics from $url: ${cause.message}")
+            return null
+        }
+
+        return runCatching { JsonUtils.json.decodeFromString<Map<String, CosmeticData>>(body) }.getOrElse { cause ->
+            NoammAddons.logger.error("Failed to parse cosmetic people from $url", cause)
+            ChatUtils.modMessage("&cFailed to parse cosmetics from $url: ${cause.message}")
+            null
         }
     }
 

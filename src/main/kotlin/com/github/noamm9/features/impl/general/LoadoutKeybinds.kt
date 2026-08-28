@@ -16,9 +16,11 @@ import gg.essential.universal.UKeyboard
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
+import net.minecraft.world.inventory.Slot
 import org.lwjgl.glfw.GLFW
 
 object LoadoutKeybinds: Feature("Allows you to bind SkyBlock loadout slots to your keyboard.") {
+    private val blockBarrierClick by ToggleSetting("Block Barrier Click")
     private val closeAfterUse by ToggleSetting("Auto Close On Use")
     private val useHotbarBinds by ToggleSetting("Use Hotbar Binds")
     private val keybinds = (1 .. 12).mapIndexed { index, slot ->
@@ -64,8 +66,8 @@ object LoadoutKeybinds: Feature("Allows you to bind SkyBlock loadout slots to yo
             val packet = event.packet as? ClientboundOpenScreenPacket ?: return@register
             if (! packet.title.unformattedText.matches(loadoutMenuRegex)) return@register
 
-            pendingAutoClose = false
             player.closeContainer()
+            pendingAutoClose = false
         }
 
         register<ContainerEvent.Keyboard> {
@@ -87,6 +89,13 @@ object LoadoutKeybinds: Feature("Allows you to bind SkyBlock loadout slots to yo
             event.isCanceled = true
             click(index)
         }
+
+        register<ContainerEvent.SlotClick> {
+            if (! blockBarrierClick.value) return@register
+            if (! inLoadoutMenu) return@register
+            if (event.slotId != 49) return@register
+            event.isCanceled = true
+        }
     }
 
     private fun click(index: Int) {
@@ -101,5 +110,5 @@ object LoadoutKeybinds: Feature("Allows you to bind SkyBlock loadout slots to yo
         }
     }
 
-    private fun isSlotEquipable(slot: Int) = player.containerMenu.getSlot(slot).item.lore.any { it.contains("Left-click to equip!") }
+    private fun isSlotEquipable(slot: Int) = player.containerMenu.getSlot(slot).takeIf(Slot::hasItem)?.item?.lore?.any { it.contains("Left-click to equip!") } ?: false
 }

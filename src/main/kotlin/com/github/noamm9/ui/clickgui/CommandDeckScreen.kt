@@ -7,11 +7,11 @@ import com.github.noamm9.features.FeatureManager
 import com.github.noamm9.features.impl.dev.ClickGui
 import com.github.noamm9.features.impl.general.CommandShortcuts
 import com.github.noamm9.features.impl.misc.sound.SoundManager
-import com.github.noamm9.ui.clickgui.components.Style
-import com.github.noamm9.ui.clickgui.components.Widget
-import com.github.noamm9.ui.clickgui.components.WidgetFactory
-import com.github.noamm9.ui.clickgui.components.impl.CategoryWidget
-import com.github.noamm9.ui.clickgui.components.impl.SeparatorWidget
+import com.github.noamm9.ui.clickgui.components.settings.Style
+import com.github.noamm9.ui.clickgui.components.settings.Widget
+import com.github.noamm9.ui.clickgui.components.settings.WidgetFactory
+import com.github.noamm9.ui.clickgui.components.settings.impl.CategoryWidget
+import com.github.noamm9.ui.clickgui.components.settings.impl.SeparatorWidget
 import com.github.noamm9.ui.clickgui.enums.CategoryType
 import com.github.noamm9.ui.gui.CommandShortcutsScreen
 import com.github.noamm9.ui.gui.SoundManagerScreen
@@ -347,7 +347,6 @@ class CommandDeckScreen: Screen(Component.literal("ClickGUI")), ClickGuis.Config
 
         val mX = Resolution.getMouseX(mouseX.toDouble())
         val mY = Resolution.getMouseY(mouseY.toDouble())
-        TooltipManager.reset()
         catBoxes.clear()
         cardBoxes.clear()
         panelBox = null

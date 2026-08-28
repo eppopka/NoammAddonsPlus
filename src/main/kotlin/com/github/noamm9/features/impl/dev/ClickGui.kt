@@ -1,6 +1,11 @@
 package com.github.noamm9.features.impl.dev
 
-import com.github.noamm9.config.types.*
+import com.github.noamm9.config.types.ButtonSetting
+import com.github.noamm9.config.types.ColorSetting
+import com.github.noamm9.config.types.DropdownSetting
+import com.github.noamm9.config.types.KeybindSetting
+import com.github.noamm9.config.types.SliderSetting
+import com.github.noamm9.config.types.ToggleSetting
 import com.github.noamm9.event.impl.KeyboardEvent
 import com.github.noamm9.event.impl.MouseClickEvent
 import com.github.noamm9.features.Feature
@@ -12,6 +17,8 @@ import org.lwjgl.glfw.GLFW
 import java.awt.Color
 
 object ClickGui: Feature("A feature used to change the ClickGui configuration.", toggled = true) {
+    private val openKeybind by KeybindSetting("Open Keybind")
+
     val menuStyle by DropdownSetting("Menu Style", 0, listOf("Command Deck", "Classic Panels"))
         .withDescription("Command Deck is the modified /na menu. Classic Panels is the original NoammAddons ClickGui.")
 
@@ -58,8 +65,6 @@ object ClickGui: Feature("A feature used to change the ClickGui configuration.",
         ClickGuis.closeOpen()
         GuiUtils.setScreen(HudEditorScreen())
     }.withDescription("Opens the HUD Editor Screen where you can change you HUD elements size and position.")
-
-    private val openKeybind by KeybindSetting("Open Keybind")
 
     val resetButton by ButtonSetting("Reset Settings") {
         playClickSound.value = true

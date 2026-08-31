@@ -34,6 +34,12 @@ class CategoryPanel(val category: CategoryType, var x: Int, var y: Int, private 
         private val headerBg = Color(20, 20, 20, 230)
         private val bodyBg = Color(15, 15, 15, 180)
         private val hoverColor = Color(255, 255, 255, 30)
+
+        private fun displayName(category: CategoryType) = when (category) {
+            CategoryType.FLOOR7 -> "Floor 7"
+            CategoryType.EPPOPKAEXTRAS -> "Extras"
+            else -> category.name
+        }
     }
 
     private val features = FeatureManager.getFeaturesByCategory(category)
@@ -59,7 +65,7 @@ class CategoryPanel(val category: CategoryType, var x: Int, var y: Int, private 
 
         context.drawRect(x, y, WIDTH, HEADER_HEIGHT, headerBg)
         context.drawRect(x, y, WIDTH, 2, Style.accentColor)
-        context.drawCenteredString("§l${if (category != CategoryType.FLOOR7) category.name else "Floor 7"}", x + WIDTH / 2, y + 7)
+        context.drawCenteredString("§l${displayName(category)}", x + WIDTH / 2, y + 7)
 
         if (openAnim.value > 0.01f || features.size != filteredFeatures.size) {
             val totalContentHeight = filteredFeatures.size * BUTTON_HEIGHT

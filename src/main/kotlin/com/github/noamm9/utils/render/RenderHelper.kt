@@ -17,7 +17,10 @@ object RenderHelper {
 
     val Entity.renderBoundingBox get() = boundingBox.move(renderX - x, renderY - y, renderZ - z)
 
-    fun String.width() = addColor().lineSequence().maxOf(UGraphics::getStringWidth)
+    fun String.width() = addColor().lineSequence().maxOf { line ->
+        if (ModFont.enabled) mc.font.width(ModFont.styled(line))
+        else UGraphics.getStringWidth(line)
+    }
     fun String.height() = UGraphics.getFontHeight() * (count { it == '\n' } + 1)
     fun String.wrap(maxWidth: Int) = buildList {
         for (raw in addColor().lineSequence()) {

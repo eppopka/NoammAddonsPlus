@@ -11,7 +11,7 @@ import com.github.noamm9.event.impl.TickEvent
 import com.github.noamm9.event.impl.WorldChangeEvent
 import com.github.noamm9.features.Feature
 import com.github.noamm9.mixin.IKeyMapping
-import com.github.noamm9.ui.clickgui.ClickGuiScreen
+import com.github.noamm9.ui.clickgui.ClickGuis
 import com.github.noamm9.ui.clickgui.components.getValue
 import com.github.noamm9.config.types.ActionConfig
 import com.github.noamm9.config.types.NumberConfig
@@ -58,7 +58,7 @@ object AutoHotbar: Feature("Automatically swaps items to specific hotbar slots u
     private val pingDelay by NumberConfig("Stop Delay", 200, 0, 500, 5).withDescription("how much time to wait after you are not moving.")
     private val showTitles by ToggleSetting("HUD Info", true).withDescription("Shows the currnt auto swap progress on screen")
     private val openGuiBtn by ActionConfig("Open ConfigManager") {
-        ClickGuiScreen.current?.selectedFeature = null
+        ClickGuis.open?.selectedFeature = null
         NoammAddons.screen = AutoHotbarScreen()
     }.withDescription("Opens the GUI to visually map your inventory to hotbar slots.")
 

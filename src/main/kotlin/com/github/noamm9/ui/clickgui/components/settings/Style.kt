@@ -14,7 +14,7 @@ import net.minecraft.sounds.SoundEvents
 import java.awt.Color
 
 object Style {
-    val accentColor get() = ClickGui.accentColor.value
+    val accentColor get() = ClickGui.currentAccent
     val accentColorTrans get() = accentColor.withAlpha(120)
     val settingBackgroundColor = Color(10, 10, 10, 100)
     val sliderBackgroundColor = Color(40, 40, 40, 200)

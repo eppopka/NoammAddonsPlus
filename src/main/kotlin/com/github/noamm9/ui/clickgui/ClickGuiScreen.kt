@@ -30,12 +30,14 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import java.awt.Color
 
-class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
-    private companion object {
-        const val defaultWindowWidth = 220f
-        const val defaultWindowHeight = 260f
-        const val windowCascadeOffset = 18f
-        const val searchbarButtonSize = 22f
+class ClickGuiScreen: Screen(Component.literal("ClickGUI")), ClickGuis.ConfigScreen {
+    companion object {
+        var INSTANCE: ClickGuiScreen? = null
+
+        private const val defaultWindowWidth = 220f
+        private const val defaultWindowHeight = 260f
+        private const val windowCascadeOffset = 18f
+        private const val searchbarButtonSize = 22f
     }
 
     private val discordTexture = Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/discord.png")
@@ -48,7 +50,15 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
         textSetter = { searchQuery = it }
     )
 
+    override var selectedFeature: Feature?
+        get() = configWindows.lastOrNull()?.feature
+        set(value) {
+            if (value == null) configWindows.clear()
+            else openFeatureWindow(value)
+        }
+
     init {
+        INSTANCE = this
         CategoryType.entries.forEachIndexed { index, category ->
             categoryPanels.add(CategoryPanel(category, 20 + (index * 120), 20, this))
         }
@@ -60,6 +70,7 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
         Resolution.push(context)
 
         context.drawVerticalGradient(0, 0, Resolution.width, Resolution.height, Color(0, 0, 0, 100), Color(0, 0, 0, 150))
+        context.drawBrand()
         context.drawSearchBar(mX.toFloat(), mY.toFloat())
         context.drawHudButton(mX.toFloat(), mY.toFloat())
         context.drawDiscordButton(mX.toFloat(), mY.toFloat())
@@ -76,6 +87,16 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
 
         TooltipManager.draw(context, Resolution.width, Resolution.height)
         Resolution.pop(context)
+    }
+
+    /**
+     * Animated wordmark plus credit line, drawn under the panels so a panel
+     * dragged over it stays readable.
+     */
+    private fun GuiGraphicsExtractor.drawBrand() {
+        val centerX = Resolution.width / 2f
+        BrandTitle.drawCentered(this, centerX, 6f, scale = 1.6f)
+        BrandTitle.drawCredits(this, centerX, 24f, 0.63f)
     }
 
     private fun GuiGraphicsExtractor.drawSearchBar(mX: Float, mY: Float) {
@@ -254,7 +275,7 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
         return super.keyPressed(keyEvent)
     }
 
-    fun openFeatureWindow(feature: Feature, preferredX: Float? = null, preferredY: Float? = null) {
+    override fun openFeatureWindow(feature: Feature, preferredX: Float?, preferredY: Float?) {
         configWindows.find { it.feature == feature }?.let {
             focusWindow(it)
             searchHandler.listening = false
@@ -276,7 +297,7 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
         ).also { it.clampToScreen() })
     }
 
-    fun isMouseOverConfigWindow(mouseX: Int, mouseY: Int) = configWindows.asReversed().any { it.contains(mouseX.toFloat(), mouseY.toFloat()) }
+    override fun isMouseOverConfigWindow(mouseX: Int, mouseY: Int) = configWindows.asReversed().any { it.contains(mouseX.toFloat(), mouseY.toFloat()) }
 
     private fun isOverHudButton(mX: Float, mY: Float): Boolean {
         val x = searchHandler.x + searchHandler.width + 6f
@@ -296,6 +317,7 @@ class ClickGuiScreen: Screen(Component.literal("ClickGUI")) {
     }
 
     override fun onClose() {
+        INSTANCE = null
         configWindows.clear()
         searchHandler.listening = false
         MouseHelper.resetCursor()

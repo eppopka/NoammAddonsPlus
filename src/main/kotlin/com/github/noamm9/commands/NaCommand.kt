@@ -7,7 +7,7 @@ import com.github.noamm9.event.impl.NoammDebugFlagEvent
 import com.github.noamm9.features.impl.dev.UpdateChecker
 import com.github.noamm9.features.impl.dungeon.LeapMenu
 import com.github.noamm9.init.types.ICommandProvider
-import com.github.noamm9.ui.clickgui.ClickGuiScreen
+import com.github.noamm9.ui.clickgui.ClickGuis
 import com.github.noamm9.ui.hud.HudEditorScreen
 import com.github.noamm9.utils.*
 import com.github.noamm9.utils.ChatUtils.addColor
@@ -27,7 +27,7 @@ object NaCommand: ICommandProvider {
     override fun CommandBuilder.command() {
         setName("na", "noamm", "noammaddons")
         description("opens the Config GUI")
-        runs { GuiUtils.setScreen(ClickGuiScreen()) }
+        runs { GuiUtils.setScreen(ClickGuis.newScreen()) }
 
         literal("help") {
             runs {

@@ -8,6 +8,7 @@ import com.github.noamm9.features.impl.dev.cosmetics.CosmeticData
 import com.github.noamm9.features.impl.dev.text.TextReplacer
 import com.github.noamm9.ui.notification.NotificationManager
 import com.github.noamm9.utils.ChatUtils
+import com.github.noamm9.utils.JsonUtils
 import com.github.noamm9.utils.MathUtils.vec
 import com.github.noamm9.utils.NumbersUtils
 import com.github.noamm9.utils.network.ProfileUtils
@@ -36,29 +37,69 @@ object Cosmetics: Feature(toggled = true) {
     private val profileNames = ConcurrentHashMap<UUID, String>()
     private var lastReload = System.currentTimeMillis()
 
+    /**
+     * Cosmetics are pulled from every source in this list and merged, so the fork
+     * can hand out its own free custom names next to the upstream ones. Later
+     * sources win on conflicting UUIDs.
+     */
+    private val sources = listOf(
+        "https://api.noamm.org/cosmeticPeople.json",
+        "https://raw.githubusercontent.com/MIPOHBOPOHIH/noam/refs/heads/main/badge.json"
+    )
+
     override fun init() {
         scope.launch(Dispatchers.IO) {
             lastReload = System.currentTimeMillis()
             NoammAddons.logger.info("fetching cosmeticPeople")
-            WebUtils.getAs<Map<String, CosmeticData>>("https://api.noamm.org/cosmeticPeople.json").onSuccess { data ->
-                cosmeticPeople = data.mapKeys { UUID.fromString(it.key) }
-                coroutineScope {
-                    val customNames = HashMap<String, String>()
-                    val jobs = cosmeticPeople.filter { it.value.hasCustomName }.map { (uuid, cosmetic) ->
-                        async {
-                            val resolvedName = profileNames[uuid] ?: ProfileUtils.getNameByUUID(uuid).map { it.name }.getOrNull() ?: return@async
-                            profileNames[uuid] = resolvedName
-                            customNames[resolvedName] = cosmetic.name
-                        }
-                    }
 
-                    jobs.awaitAll()
-                    TextReplacer.init(customNames)
+            val merged = LinkedHashMap<String, CosmeticData>()
+            var anyLoaded = false
+
+            for (source in sources) {
+                loadSource(source)?.let {
+                    merged.putAll(it)
+                    anyLoaded = true
                 }
-            }.onFailure { cause ->
-                NoammAddons.logger.error("Failed to load cosmetic people", cause)
-                ChatUtils.modMessage("&cFailed to load cosmetic people: ${cause.message}")
             }
+
+            if (! anyLoaded) return@launch
+
+            cosmeticPeople = merged.mapKeys { UUID.fromString(it.key) }
+            coroutineScope {
+                val customNames = ConcurrentHashMap<String, String>()
+                val jobs = cosmeticPeople.filter { it.value.hasCustomName }.map { (uuid, cosmetic) ->
+                    async {
+                        val resolvedName = profileNames[uuid] ?: ProfileUtils.getNameByUUID(uuid).map { it.name }.getOrNull() ?: return@async
+                        profileNames[uuid] = resolvedName
+                        customNames[resolvedName] = cosmetic.name
+                    }
+                }
+
+                jobs.awaitAll()
+                TextReplacer.init(customNames)
+            }
+        }
+    }
+
+    /**
+     * Fetches one source as raw text and parses it manually.
+     *
+     * Ktor's typed `body()` picks a deserializer by the response Content-Type, and
+     * plain file hosts (raw.githubusercontent.com answers with `text/plain`) make
+     * it fail with "no transformation found". Reading the text ourselves keeps any
+     * host usable, whatever header it sends.
+     */
+    private suspend fun loadSource(url: String): Map<String, CosmeticData>? {
+        val body = WebUtils.getAs<String>(url).getOrElse { cause ->
+            NoammAddons.logger.error("Failed to load cosmetic people from $url", cause)
+            ChatUtils.modMessage("&cFailed to load cosmetics from $url: ${cause.message}")
+            return null
+        }
+
+        return runCatching { JsonUtils.json.decodeFromString<Map<String, CosmeticData>>(body) }.getOrElse { cause ->
+            NoammAddons.logger.error("Failed to parse cosmetic people from $url", cause)
+            ChatUtils.modMessage("&cFailed to parse cosmetics from $url: ${cause.message}")
+            null
         }
     }
 

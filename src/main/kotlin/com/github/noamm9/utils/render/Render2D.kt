@@ -100,7 +100,7 @@ object Render2D: ISelfInit {
         pose().pushMatrix()
         pose().translate(fx, fy)
         if (fScale != 1f) pose().scale(fScale, fScale)
-        text(mc.font, str.addColor(), 0, 0, color.rgb, shadow)
+        text(mc.font, ModFont.styled(str.addColor()), 0, 0, color.rgb, shadow)
         pose().popMatrix()
     }
 
